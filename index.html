@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>DFP West and South</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <body>
+    <section id="login" class="box">
+      <h1>DFP West and South</h1>
+      <p id="message">Sign in with your invited email address.</p>
+      <div id="google"></div>
+    </section>
+    <main hidden id="workspace">
+      <header>
+        <h1>DFP West and South</h1>
+        <div class="tools">
+          <button id="lock" hidden onclick="lockPeople()">Lock</button
+          ><button onclick="searchAll()" id="find"></button>
+        </div>
+      </header>
+      <div id="bar"></div>
+      <div class="workspace">
+        <aside id="side"></aside>
+        <article class="box">
+          <nav id="tabs"></nav>
+          <div id="page"></div>
+          <footer id="foot"></footer>
+        </article>
+      </div>
+      <div class="status">
+        <span id="status" role="status"></span
+        ><button onclick="refreshData()">Refresh</button
+        ><button onclick="historyLog()">Edit history</button><br /><span
+          id="account"
+        ></span
+        ><button onclick="location.reload()">Sign out</button>
+      </div>
+    </main>
+    <dialog id="speech"></dialog>
+    <dialog id="modal"></dialog>
+    <div hidden id="toast" role="status"></div>
+    <script src="./app.js"></script>
+  </body>
+</html>
