@@ -8,8 +8,16 @@
   <body>
     <section id="login" class="box">
       <h1>DFP West and South</h1>
-      <p id="message">Sign in with your invited email address.</p>
-      <div id="google"></div>
+      <p id="message">Enter the team password to open the workspace.</p>
+      <form id="signin" class="gate" hidden>
+        <label>Your name · shown in edit history
+          <input name="name" autocomplete="nickname" maxlength="40" placeholder="Optional" />
+        </label>
+        <label>Team password
+          <input name="pass" type="password" autocomplete="current-password" required />
+        </label>
+        <button class="rose">Open workspace</button>
+      </form>
     </section>
     <main hidden id="workspace">
       <header>

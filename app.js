@@ -38,8 +38,7 @@ let r = 0,
   timer,
   orgFilter = "",
   draft = {};
-let owner = false,
-  access = "",
+let access = "",
   elevated = "",
   vault = null,
   session = 0,
@@ -65,48 +64,43 @@ async function api(op, body = {}) {
   return x;
 }
 async function boot() {
-  const msg = $("message");
+  const msg = $("message"),
+    form = $("signin");
   try {
-    const config = await (
-      await fetch("/api/workspace", { cache: "no-store" })
-    ).json();
-    if (!config.client)
+    const res = await fetch("/api/workspace", { cache: "no-store" }),
+      config = await res.json().catch(() => ({}));
+    if (!res.ok || !config.ready)
       throw Error(config.error || "Check Vercel configuration.");
-    const script = document.createElement("script");
-    script.src = "https://accounts.google.com/gsi/client";
-    script.onerror = () =>
-      (msg.textContent = "Allow Google sign-in and reload.");
-    script.onload = () => {
-      google.accounts.id.initialize({
-        client_id: config.client,
-        callback: async ({ credential }) => {
-          if (db) return;
-          try {
-            msg.textContent = "Opening workspace…";
-            const user = await api("login", { credential });
-            access = user.access;
-            owner = user.owner;
-            expires = user.exp * 1000;
-            await loadScope("shared");
-            $("account").textContent = user.email;
-            $("login").hidden = true;
-            $("workspace").hidden = false;
-            render();
-          } catch (e) {
-            msg.textContent = e.message;
-          }
-        },
-      });
-      google.accounts.id.renderButton($("google"), {
-        type: "standard",
-        size: "large",
-        theme: "outline",
-      });
-    };
-    document.head.append(script);
   } catch (e) {
     msg.textContent = e.message;
+    return;
   }
+  form.hidden = false;
+  form.elements.pass.focus();
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    if (db) return;
+    const button = form.querySelector("button"),
+      pass = form.elements.pass.value,
+      name = form.elements.name.value;
+    form.elements.pass.value = "";
+    button.disabled = true;
+    msg.textContent = "Opening workspace…";
+    try {
+      const user = await api("login", { pass, name });
+      access = user.access;
+      expires = user.exp * 1000;
+      await loadScope("shared");
+      $("account").textContent = "Editing as " + user.name;
+      $("login").hidden = true;
+      $("workspace").hidden = false;
+      render();
+    } catch (err) {
+      msg.textContent = err.message;
+      button.disabled = false;
+      form.elements.pass.focus();
+    }
+  };
 }
 async function loadScope(scope, seq = session) {
   const x = await api("read", { scope });
@@ -223,7 +217,7 @@ async function historyLog() {
         .map(
           (e) =>
             '<section class="log"><strong>' +
-            esc(e.email) +
+            esc(e.by || e.email) +
             "</strong><br><small>" +
             new Date(e.at).toLocaleString("en-IN", {
               timeZone: "Asia/Kolkata",
@@ -290,9 +284,10 @@ async function lockPeople() {
 function gate() {
   $("bar").innerHTML =
     '<div class="bar placeholder">People &amp; Personal</div>';
-  $("foot").textContent = "Only the workspace owner can unlock these sections.";
+  $("foot").textContent =
+    "One private password opens People in both regions and Personal.";
   $("page").innerHTML =
-    '<form id="unlock"><h2>Private notes</h2><input type="password" placeholder="Owner password" aria-label="Owner password" autocomplete="off" required><button class="rose">Unlock</button><p id="warning" role="alert"></p></form>';
+    '<form id="unlock"><h2>Private notes</h2><input type="password" placeholder="Private password" aria-label="Private password" autocomplete="off" required><button class="rose">Unlock</button><p id="warning" role="alert"></p></form>';
   const form = $("unlock");
   form.onsubmit = async (e) => {
     e.preventDefault();
@@ -354,7 +349,6 @@ function render() {
   $("side").innerHTML =
     '<div class="box"><strong>Regions</strong>' +
     regions
-      .slice(0, owner ? 3 : 2)
       .map(
         (s, i) =>
           (i === 2 ? '</div><div class="box">' : "") +
@@ -362,7 +356,7 @@ function render() {
       )
       .join("") +
     "</div>";
-  $("tabs").innerHTML = (personal() ? [3, 0] : owner ? [0, 1, 2, 3] : [0, 1, 3])
+  $("tabs").innerHTML = (personal() ? [3, 0] : [0, 1, 2, 3])
     .map((i) =>
       btn(
         (personal() ? (i ? "To-do" : "Feedback received") : labels[i]) +
@@ -878,7 +872,7 @@ function founderEdit(id) {
       field("phone", "Contact number", f.phone, "tel", false) +
       field("text", "Founder context", f.text, "area", false) +
       voiceBtn("founderForm") +
-      '<p class="sub">Shared across this NGO’s centres. Visible to invited editors.</p><div class="actions">' +
+      '<p class="sub">Shared across this NGO’s centres. Visible to everyone with the team password.</p><div class="actions">' +
       btn("Cancel", "historyOf('" + id + "')") +
       '<button class="rose">Save details</button></div></form>',
   );

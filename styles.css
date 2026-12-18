@@ -1143,10 +1143,14 @@ dialog .actions {
   padding: 40px 24px;
   text-align: center;
 }
-#google {
-  display: flex;
-  justify-content: center;
-  margin-top: 24px;
+#signin {
+  margin: 24px auto 0;
+}
+#signin input,
+#unlock input {
+  border: 1px solid #ccc;
+  border-radius: 7px;
+  padding: 11px;
 }
 #message,
 .status {
