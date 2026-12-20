@@ -13,7 +13,7 @@ $("find").innerHTML =
   icon('<circle cx="10" cy="10" r="7.5"/><path d="M16 16L22 22"/>') +
   "Search <kbd>⌘ K</kbd>";
 const regions = ["South", "West", "Personal"],
-  labels = ["General notes", "NGOs", "People", "Reminders"],
+  labels = ["General notes", "NGOs", "People"],
   fmt = (d, opt) => new Date(d).toLocaleDateString("en-GB", opt),
   day = (d) => fmt(d, { weekday: "long", day: "numeric", month: "long" }),
   date = (d) => fmt(d, { day: "numeric", month: "short" }),
@@ -36,10 +36,8 @@ let r = 0,
   filter = "",
   db,
   timer,
-  orgFilter = "",
   draft = {};
-let access = "",
-  elevated = "",
+let elevated = "",
   vault = null,
   session = 0,
   saving = 0,
@@ -55,59 +53,140 @@ async function api(op, body = {}) {
     cache: "no-store",
     headers: {
       "content-type": "application/json",
-      authorization: "Bearer " + (body.scope === "private" ? elevated : access),
+      authorization: "Bearer " + (body.scope === "private" ? elevated : ""),
     },
     body: JSON.stringify({ op, ...body }),
   });
-  const x = await res.json();
-  if (!res.ok) throw Error(x.error || "Please sign in again.");
+  const x = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = Error(x.error || "Something went wrong. Reload the page.");
+    err.status = res.status;
+    throw err;
+  }
   return x;
 }
 async function boot() {
-  const msg = $("message"),
-    form = $("signin");
   try {
-    const res = await fetch("/api/workspace", { cache: "no-store" }),
-      config = await res.json().catch(() => ({}));
-    if (!res.ok || !config.ready)
-      throw Error(config.error || "Check Vercel configuration.");
+    localStorage.removeItem("dfp-access");
+  } catch {}
+  try {
+    await loadScope("shared");
+    $("login").hidden = true;
+    $("workspace").hidden = false;
+    render();
   } catch (e) {
-    msg.textContent = e.message;
-    return;
+    $("message").textContent = e.message;
   }
-  form.hidden = false;
-  form.elements.pass.focus();
-  form.onsubmit = async (e) => {
-    e.preventDefault();
-    if (db) return;
-    const button = form.querySelector("button"),
-      pass = form.elements.pass.value,
-      name = form.elements.name.value;
-    form.elements.pass.value = "";
-    button.disabled = true;
-    msg.textContent = "Opening workspace…";
-    try {
-      const user = await api("login", { pass, name });
-      access = user.access;
-      expires = user.exp * 1000;
-      await loadScope("shared");
-      $("account").textContent = "Editing as " + user.name;
-      $("login").hidden = true;
-      $("workspace").hidden = false;
-      render();
-    } catch (err) {
-      msg.textContent = err.message;
-      button.disabled = false;
-      form.elements.pass.focus();
-    }
-  };
 }
 async function loadScope(scope, seq = session) {
   const x = await api("read", { scope });
   if (scope === "private" && seq !== session) return;
-  state[scope] = { snapshot: JSON.stringify(x.data), version: x.version };
+  const base = JSON.stringify(x.data);
+  // base: what the server last confirmed. queued: what this tab last sent off.
+  state[scope] = { base, queued: base, version: x.version };
   if (scope === "private") vault = x.data;
   else db = x.data;
+}
+const live = (scope) => (scope === "private" ? vault : db);
+// Three-way merge of this tab's edits with edits saved elsewhere since this
+// tab's last save. Returns null if both changed the same item differently.
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function pickValue(b, m, t) {
+  if (same(m, b)) return [t];
+  if (same(t, b) || same(m, t)) return [m];
+  return null;
+}
+function mergeRows(base, mine, theirs) {
+  const ids = (list) => list.map((x) => x.id),
+    B = new Map(base.map((x) => [x.id, x])),
+    M = new Map(mine.map((x) => [x.id, x])),
+    T = new Map(theirs.map((x) => [x.id, x])),
+    keep = new Map();
+  for (const id of new Set([...B.keys(), ...M.keys(), ...T.keys()])) {
+    const pick = pickValue(B.get(id), M.get(id), T.get(id));
+    if (!pick) return null;
+    // Reuse this tab's own object where it is unchanged, so open editors keep working.
+    if (pick[0] !== undefined)
+      keep.set(id, same(M.get(id), pick[0]) ? M.get(id) : pick[0]);
+  }
+  const order = (list, other) =>
+    ids(list)
+      .filter((id) => other.has(id))
+      .join("\n");
+  const mineMoved = order(mine, B) !== order(base, M),
+    theirsMoved = order(theirs, B) !== order(base, T);
+  if (mineMoved && theirsMoved && order(mine, T) !== order(theirs, M))
+    return null;
+  // Follow the side that reordered. Slot the other side's additions in next to
+  // the item they followed.
+  const [first, second] = mineMoved ? [mine, theirs] : [theirs, mine],
+    out = ids(first).filter((id) => keep.has(id)),
+    placed = new Set(out);
+  let prev = null;
+  for (const id of ids(second)) {
+    if (!keep.has(id)) continue;
+    if (!placed.has(id)) {
+      out.splice(prev === null ? 0 : out.indexOf(prev) + 1, 0, id);
+      placed.add(id);
+    }
+    prev = id;
+  }
+  return out.map((id) => keep.get(id));
+}
+function merge(base, mine, theirs) {
+  if (
+    !Array.isArray(theirs) ||
+    theirs.length !== mine.length ||
+    base.length !== mine.length
+  )
+    return null;
+  const out = [];
+  for (let i = 0; i < mine.length; i++) {
+    const b = base[i],
+      m = mine[i],
+      t = theirs[i],
+      book = {};
+    for (const k of new Set([b, m, t].flatMap(Object.keys))) {
+      let value;
+      // People are a plain list that notes point into by position, so they
+      // merge only as a whole.
+      if (
+        ["notes", "tasks", "centres", "orgs"].includes(k) &&
+        [b[k], m[k], t[k]].every(Array.isArray)
+      ) {
+        value = mergeRows(b[k], m[k], t[k]);
+        if (!value) return null;
+      } else {
+        const pick = pickValue(b[k], m[k], t[k]);
+        if (!pick) return null;
+        value = pick[0];
+      }
+      if (value !== undefined) book[k] = value;
+    }
+    out.push(book);
+  }
+  return out;
+}
+// Writes the merged result into this tab's data in place, so lists and items
+// that the page is holding on to stay the same objects.
+function adopt(target, merged) {
+  merged.forEach((book, i) => {
+    const t = target[i];
+    for (const k of Object.keys(t)) if (!(k in book)) delete t[k];
+    for (const [k, value] of Object.entries(book))
+      if (Array.isArray(value) && Array.isArray(t[k]))
+        t[k].splice(0, t[k].length, ...value);
+      else t[k] = value;
+  });
+}
+// Brings in changes saved elsewhere. Returns false if they clash with this tab's edits.
+function absorb(scope, s, latest) {
+  const merged = merge(JSON.parse(s.base), live(scope), latest.data);
+  if (!merged) return false;
+  adopt(live(scope), merged);
+  s.version = latest.version;
+  s.base = JSON.stringify(latest.data);
+  return true;
 }
 function statusLine() {
   $("status").textContent = failure
@@ -117,24 +196,46 @@ function statusLine() {
       : "Saved online";
   $("status").classList.toggle("late", !!failure);
 }
-function enqueue(scope, data) {
-  const s = state[scope],
-    snapshot = JSON.stringify(data);
-  if (!s || s.snapshot === snapshot || failure) return;
-  s.snapshot = snapshot;
+// Sends this tab's latest data. If another tab or device saved first, merges
+// their changes in and tries again, so nobody has to copy and re-enter edits.
+async function push(scope, s) {
+  let merged = false;
+  for (let tries = 0; ; tries++) {
+    if (state[scope] !== s || !live(scope)) return;
+    const body = JSON.stringify(live(scope));
+    if (body === s.base) break;
+    try {
+      s.version = (
+        await api("save", { scope, data: JSON.parse(body), version: s.version })
+      ).version;
+      s.base = body;
+    } catch (e) {
+      if (e.status !== 409 || tries >= 3) throw e;
+      const latest = await api("read", { scope });
+      if (state[scope] !== s || !live(scope)) return;
+      if (!absorb(scope, s, latest))
+        throw Error(
+          "Someone else changed the same item at the same time. Copy your edits, then refresh.",
+        );
+      s.queued = JSON.stringify(live(scope));
+      merged = true;
+    }
+  }
+  if (merged) {
+    render();
+    notify("Added changes saved on another device");
+  }
+}
+function enqueue(scope) {
+  const s = state[scope];
+  if (!s || !live(scope) || failure) return;
+  const snapshot = JSON.stringify(live(scope));
+  if (s.queued === snapshot) return;
+  s.queued = snapshot;
   saving++;
   statusLine();
   pending = pending
-    .then(async () => {
-      if (failure) return;
-      s.version = (
-        await api("save", {
-          scope,
-          data: JSON.parse(snapshot),
-          version: s.version,
-        })
-      ).version;
-    })
+    .then(() => (failure ? undefined : push(scope, s)))
     .catch((e) => {
       failure = e.message;
       alert("Changes not saved. " + failure);
@@ -145,12 +246,35 @@ function enqueue(scope, data) {
     });
 }
 function save() {
-  enqueue("shared", db);
+  enqueue("shared");
   statusLine();
 }
 function keepPeople() {
-  enqueue("private", vault);
+  enqueue("private");
 }
+// When this tab comes back into view, pick up what other tabs and devices
+// saved meanwhile, so it doesn't keep editing an old copy.
+async function catchUp() {
+  if (document.hidden || !db || saving || failure || $("modal")?.open) return;
+  const seq = session;
+  let changed = false;
+  try {
+    for (const scope of vault ? ["shared", "private"] : ["shared"]) {
+      const s = state[scope];
+      if (!s) continue;
+      const latest = await api("read", { scope });
+      if (seq !== session || state[scope] !== s || saving || failure) return;
+      if (latest.version === s.version) continue;
+      if (!absorb(scope, s, latest)) continue;
+      s.queued = s.base;
+      changed = true;
+    }
+  } catch {
+    return;
+  }
+  if (changed) render();
+}
+document.addEventListener("visibilitychange", catchUp);
 window.addEventListener("beforeunload", (e) => {
   if (saving || failure) {
     e.preventDefault();
@@ -262,7 +386,7 @@ async function historyLog() {
 async function lockPeople() {
   await pending;
   if (failure) {
-    if (confirm("Discard unsaved changes and sign out?")) {
+    if (confirm("Discard unsaved changes and lock?")) {
       failure = "";
       location.reload();
     }
@@ -270,6 +394,7 @@ async function lockPeople() {
   }
   session++;
   vault = null;
+  expires = 0;
   elevated = "";
   delete state.private;
   who = [0, 0];
@@ -299,6 +424,7 @@ function gate() {
       const result = await api("unlock", { pass });
       if (seq !== session) return;
       elevated = result.access;
+      expires = result.exp * 1000;
       await loadScope("private", seq);
       if (seq === session) render();
     } catch (err) {
@@ -331,12 +457,13 @@ function go(a, b) {
   r = a;
   v = b;
   filter = "";
-  orgFilter = "";
+  expanded.clear();
+  collapsed.clear();
   limit = 2;
   render();
 }
 function changeRegion(a) {
-  go(a, a === 2 ? 3 : personal() ? 0 : v);
+  go(a, a === 2 ? 0 : personal() ? 0 : v);
 }
 function render() {
   document.querySelector("main").classList.toggle("wide", v === 1);
@@ -356,7 +483,7 @@ function render() {
       )
       .join("") +
     "</div>";
-  $("tabs").innerHTML = (personal() ? [3, 0] : [0, 1, 2, 3])
+  $("tabs").innerHTML = (personal() ? [3, 0] : [0, 1, 2])
     .map((i) =>
       btn(
         (personal() ? (i ? "To-do" : "Feedback received") : labels[i]) +
@@ -384,9 +511,7 @@ function render() {
     return;
   }
   let ph = taskView()
-    ? personal()
-      ? "Add a personal task…"
-      : "Add a reminder for " + regions[r] + "…"
+    ? "Add a personal task…"
     : v === 1
       ? "Find an NGO or centre…"
       : v === 2
@@ -401,7 +526,7 @@ function render() {
         ph +
         '" value="' +
         esc(filter) +
-        '" oninput="filter=this.value;sheet()">'
+        '" oninput="filter=this.value;collapsed.clear();sheet()">'
       : '<textarea rows="1" id="query" placeholder="' +
         esc(ph) +
         '" oninput="draft[context()]=this.value;resize()" onkeydown="if(event.key===\'Enter\'&&!event.shiftKey&&!event.isComposing){event.preventDefault();quick()}">' +
@@ -462,8 +587,6 @@ function quick() {
   book().notes.unshift(n);
   draft[context()] = "";
   render();
-  if (!personal() && v === 0 && suggest(text))
-    notify("Review the suggested reminder below it.");
 }
 function suggest(text, reference = Date.now()) {
   let baseDate = new Date(reference),
@@ -558,10 +681,7 @@ function notes() {
     (list
       .map((n) => {
         let edit = btn("Edit", "editNote('" + n.id + "')"),
-          action = btn(
-            personal() ? "+ To-do" : "+ Reminder",
-            "fromNote('" + n.id + "')",
-          );
+          action = btn("+ To-do", "fromNote('" + n.id + "')");
         if (personal())
           return (
             '<div class="feedback" id="item' +
@@ -573,10 +693,6 @@ function notes() {
             action +
             "</div></div>"
           );
-        let hint =
-          v === 0 &&
-          !D().tasks.some((t) => t.link === n.id) &&
-          suggest(n.text, n.d);
         return (
           '<div class="entry" id="item' +
           n.id +
@@ -585,21 +701,11 @@ function notes() {
           '</h2><div class="actions">' +
           (v === 2 ? "<small>" + clock(n.d) + "</small>" : "") +
           edit +
-          (v === 0 && !hint ? action : "") +
           "</div></div>" +
           (n.title ? "<h3>" + esc(n.title) + "</h3>" : "") +
           '<p class="body">' +
           esc(n.text) +
           "</p>" +
-          (hint
-            ? '<div class="remind">' +
-              btn(
-                bell + "Review suggested reminder",
-                "fromNote('" + n.id + "')",
-                "rose",
-              ) +
-              "</div>"
-            : "") +
           "</div>"
         );
       })
@@ -626,47 +732,6 @@ function editNote(id) {
 
 function empty(t) {
   return '<div class="empty">' + t + "</div>";
-}
-function row(t, inline = false) {
-  let b = D(),
-    source =
-      b.notes.find((n) => n.id === t.link) ||
-      b.centres.concat(b.orgs).find((n) => n.id === t.link);
-  return (
-    '<div class="row" id="item' +
-    t.id +
-    '"><input type="checkbox" aria-label="Complete task" ' +
-    (t.done ? "checked" : "") +
-    " onchange=\"toggle('" +
-    t.id +
-    "')\">" +
-    btn(
-      esc(t.text),
-      "editTask('" + t.id + "')",
-      "grow " + (t.done ? "done" : ""),
-    ) +
-    (!inline && source
-      ? btn(
-          esc(
-            source.ngo
-              ? source.name || source.ngo
-              : source.p >= 0
-                ? b.people[source.p]
-                : source.title || "View note",
-          ),
-          "jump('" + t.link + "')",
-          "sub",
-        )
-      : "") +
-    '<small class="' +
-    (!t.done && t.d < Date.now() ? "late" : "") +
-    '">' +
-    (inline ? bell : "") +
-    date(t.d) +
-    " · " +
-    clock(t.d) +
-    "</small></div>"
-  );
 }
 function toggle(id) {
   let t = D().tasks.find((t) => t.id === id);
@@ -766,39 +831,7 @@ function moveTask(id, by) {
 }
 
 function tasks() {
-  if (personal()) {
-    personalTasks();
-    return;
-  }
-  let list = [...D().tasks].sort((a, b) => a.d - b.d),
-    end = when(1, 0);
-  $("page").innerHTML =
-    ["Overdue", "Today", "Upcoming", "Completed"]
-      .map((s, i) => {
-        let rows = list
-          .filter(
-            (t) =>
-              (t.done ? 3 : t.d < when(0, 0) ? 0 : t.d < end ? 1 : 2) === i,
-          )
-          .map((t) => row(t))
-          .join("");
-        return !rows
-          ? ""
-          : i === 3
-            ? '<details class="block"><summary>Completed</summary>' +
-              rows +
-              "</details>"
-            : '<div class="block"><h2>' + s + "</h2>" + rows + "</div>";
-      })
-      .join("") || empty("No tasks yet.");
-  $("foot").innerHTML =
-    "<span>" +
-    D().tasks.filter((t) => !t.done).length +
-    " open</span>" +
-    btn(
-      bell + (alerts ? "Alerts on · tab open" : "Enable tab alerts"),
-      "enableAlerts()",
-    );
+  personalTasks();
 }
 let alerts = false;
 async function enableAlerts() {
@@ -815,7 +848,7 @@ async function enableAlerts() {
 }
 setInterval(() => {
   if (!alerts || !db) return;
-  db.concat(vault ? [vault[2]] : []).forEach((b, i) =>
+  (vault ? [vault[2]] : []).forEach((b) =>
     b.tasks.forEach((t) => {
       if (
         t.d &&
@@ -825,8 +858,8 @@ setInterval(() => {
         Date.now() - t.d < 60000
       ) {
         try {
-          new Notification(regions[i], {
-            body: i === 2 ? "A personal task is due." : t.text,
+          new Notification("Personal", {
+            body: "A personal task is due.",
           });
           delivered.add(t.id + ":" + t.d);
         } catch {
@@ -843,46 +876,6 @@ const audioDialog = $("speech"),
   );
 function voiceBtn(target) {
   return btn(mic + "Voice", "openVoice('" + target + "')", "voiceBtn");
-}
-function founderBox(c) {
-  let f = c.founder || {},
-    tel = (f.phone || "").replace(/[^+0-9]/g, "");
-  return (
-    '<section class="founder"><div class="line"><b>Founder</b>' +
-    btn(
-      f.name || f.phone || f.text ? "Edit details" : "+ Add details",
-      "founderEdit('" + c.id + "')",
-      "sub light",
-    ) +
-    "</div>" +
-    esc(f.name) +
-    (tel ? ' &nbsp; <a href="tel:' + tel + '">' + esc(f.phone) + "</a>" : "") +
-    '<div class="body">' +
-    esc(f.text) +
-    "</div></section>"
-  );
-}
-function founderEdit(id) {
-  let c = D().orgs.find((x) => x.id === id),
-    f = c.founder || {};
-  pop(
-    "Founder · " + c.ngo,
-    '<form id="founderForm">' +
-      field("name", "Founder name", f.name, "text", false) +
-      field("phone", "Contact number", f.phone, "tel", false) +
-      field("text", "Founder context", f.text, "area", false) +
-      voiceBtn("founderForm") +
-      '<p class="sub">Shared across this NGO’s centres. Visible to everyone with the team password.</p><div class="actions">' +
-      btn("Cancel", "historyOf('" + id + "')") +
-      '<button class="rose">Save details</button></div></form>',
-  );
-  $("founderForm").onsubmit = (e) => {
-    e.preventDefault();
-    c.founder = Object.fromEntries(new FormData(e.target));
-    save();
-    sheet();
-    historyOf(id);
-  };
 }
 let activeAudio = null;
 function stopAudio(a) {
@@ -1134,11 +1127,7 @@ function editTask(id = "", text = "", link = "", due) {
       t?.d || due || Math.ceil((Date.now() + 3600000) / 60000) * 60000,
     );
   form(
-    personal()
-      ? "Personal to-do"
-      : v === 1
-        ? "NGO to-do"
-        : regions[r] + " reminder",
+    "Personal to-do",
     field("text", "Task", t?.text || text) +
       field(
         "due",
@@ -1164,18 +1153,11 @@ function editTask(id = "", text = "", link = "", due) {
     t ? () => (b.tasks = b.tasks.filter((x) => x !== t)) : null,
   );
 }
-let expanded = new Set(),
-  initial = [true, true],
-  csvRows = [];
-const norm = (s) => s.trim().replace(/\s+/g, " ").toLowerCase(),
-  identity = (a, b) => JSON.stringify([norm(a), norm(b)]),
-  orgFor = (c) => D().orgs.find((o) => norm(o.ngo) === norm(c.ngo)),
-  latest = (c, k) =>
-    c?.history.find((x) => (x.kind || "Note") === k)?.text || "",
-  openFor = (c) =>
-    D()
-      .tasks.filter((t) => !t.done && t.link === c?.id)
-      .sort((a, b) => a.d - b.d);
+const collapsed = new Set(),
+  expanded = new Set(),
+  norm = (s) => s.trim().replace(/\s+/g, " ").toLowerCase(),
+  identity = (a, b) => JSON.stringify([norm(a), norm(b)]);
+let csvRows = [];
 function syncOrgs() {
   let seen = new Set(D().orgs.map((x) => norm(x.ngo)));
   for (let c of D().centres)
@@ -1184,122 +1166,407 @@ function syncOrgs() {
       D().orgs.push({ ngo: c.ngo, id: uid(), history: [] });
     }
 }
-let order = "ngo",
-  ascending = true;
-function sortBy(field) {
-  ascending = order === field ? !ascending : true;
-  order = field;
+const sections = [
+  "Context",
+  "Best practices",
+  "Feedback",
+  "Note",
+  "Actionables",
+];
+const heading = (k) => (k === "Note" ? "Notes" : k);
+const recordById = (id) =>
+  D()
+    .orgs.concat(D().centres)
+    .find((x) => x.id === id);
+const childrenOf = (o) =>
+  D()
+    .centres.filter((c) => norm(c.ngo) === norm(o.ngo))
+    .sort((a, b) => a.name.localeCompare(b.name));
+const recordText = (x) =>
+  [
+    x.ngo,
+    x.name,
+    x.founder?.name,
+    x.founder?.text,
+    ...x.history.map((h) => h.text),
+  ].join(" ");
+const entries = (x, k) => x.history.filter((h) => (h.kind || "Note") === k);
+function profile(id) {
+  const o = id && recordById(id);
+  form(
+    o ? "Edit NGO" : "Add NGO",
+    field("ngo", "NGO name", o?.ngo) +
+      field("founder", "Founder name", o?.founder?.name, "text", false) +
+      field(
+        "context",
+        "NGO context · story and background",
+        (o && entries(o, "Context")[0]?.text) ?? o?.founder?.text ?? "",
+        "area",
+        false,
+      ) +
+      '<p class="sub">These fields are public. Use the locked Contact button for phone numbers and emails.</p>',
+    (x) => {
+      if (!x.ngo) return false;
+      if (D().orgs.some((a) => a !== o && norm(a.ngo) === norm(x.ngo))) {
+        alert("This NGO already exists.");
+        return false;
+      }
+      const a = o || { id: uid(), history: [] };
+      if (o) childrenOf(o).forEach((c) => (c.ngo = x.ngo));
+      else D().orgs.push(a);
+      a.ngo = x.ngo;
+      a.founder = { name: x.founder, text: o?.founder?.text || "", phone: "" };
+      const old = entries(a, "Context")[0];
+      if (x.context !== (old?.text ?? a.founder.text))
+        a.history.unshift({ kind: "Context", d: Date.now(), text: x.context });
+      filter = "";
+    },
+  );
+}
+const isOpen = (id, kids, term) =>
+  !collapsed.has(id) &&
+  (expanded.has(id) ||
+    !!(
+      term &&
+      kids.some((c) =>
+        norm(c.name + " " + c.history.map((h) => h.text).join(" ")).includes(
+          term,
+        ),
+      )
+    ));
+function toggleOrg(id) {
+  const kids = childrenOf(recordById(id));
+  if (kids.length === 1) return historyOf(kids[0].id);
+  if (!kids.length) return historyOf(id, "Context");
+  if (isOpen(id, kids, norm(filter))) {
+    expanded.delete(id);
+    collapsed.add(id);
+  } else {
+    expanded.add(id);
+    collapsed.delete(id);
+  }
   sheet();
 }
+const padlock = icon(
+  '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 018 0v3M12 14v3"/>',
+);
 function sheet() {
-  let b = D(),
+  const b = D(),
     term = norm(filter);
-  syncOrgs();
-  let map = new Map(b.orgs.map((o) => [norm(o.ngo), o]));
-  let match = (c) =>
-    norm(
-      [
-        c.ngo,
-        c.name,
-        ...Object.values(c.founder || {}),
-        ...c.history.map((x) => x.text),
-        ...openFor(c).map((t) => t.text),
-      ].join(" "),
-    ).includes(term);
-  let rows = b.centres
-    .filter((c) => !term || match(c) || match(map.get(norm(c.ngo))))
-    .sort(
-      (a, b) =>
-        (ascending ? 1 : -1) *
-        (a[order].localeCompare(b[order], "en", {
-          numeric: true,
-          sensitivity: "base",
-        }) || a.name.localeCompare(b.name, "en", { numeric: true })),
+  const orgs = b.orgs
+    .slice()
+    .sort((a, b) => a.ngo.localeCompare(b.ngo))
+    .filter((o) =>
+      [o, ...childrenOf(o)].some((x) => norm(recordText(x)).includes(term)),
     );
-  let head = (field, title) =>
-    '<th aria-sort="' +
-    (order === field ? (ascending ? "ascending" : "descending") : "none") +
-    '">' +
-    btn(
-      title + (order === field ? (ascending ? " ↑" : " ↓") : ""),
-      "sortBy('" + field + "')",
-    ) +
-    "</th>";
-  $("page").innerHTML =
-    '<div class="line panelHead"><h2>NGOs</h2><div class="actions">' +
-    btn("+ Centre", "centre()", "light") +
-    btn("Import CSV", "uploadCSV()", "rose") +
-    "</div></div>" +
-    '<div class="gridscroll"><table class="roster"><thead><tr>' +
-    head("name", "Centre name") +
-    head("ngo", "NGO name") +
-    "<th>Context</th><th>Note</th><th>To-do</th></tr></thead><tbody>" +
-    rows
-      .map((c) => {
-        let o = map.get(norm(c.ngo)),
-          h = "historyOf('" + c.id + "')",
-          ts = openFor(c),
-          contextText = latest(c, "Context"),
-          general = latest(o, "Note");
-        return (
-          '<tr id="item' +
-          c.id +
-          '"><td>' +
-          btn("<b>" + esc(c.name) + "</b>", h) +
-          "</td><td>" +
-          btn(
-            esc(c.ngo) +
-              (o.founder?.name
-                ? "<small>" + esc(o.founder.name) + "</small>"
-                : "") +
-              (general ? "<small>" + esc(general) + "</small>" : ""),
-            "historyOf('" + o.id + "')",
-            "orgname",
-          ) +
-          "</td><td>" +
-          btn(
-            esc(contextText || "+ Context"),
-            "historyOf('" + c.id + "','Context')",
-            contextText ? "" : "sub",
-          ) +
-          "</td><td>" +
-          btn(
-            esc(latest(c, "Note") || "+ Note"),
-            h,
-            latest(c, "Note") ? "" : "sub",
-          ) +
-          "</td><td>" +
-          ts
-            .concat(openFor(o))
-            .map((t) =>
-              btn(
-                (t.link === o.id ? "<small>NGO</small>" : "") +
-                  esc(t.text) +
-                  "<small>" +
-                  date(t.d) +
-                  "</small>",
-                "editTask('" + t.id + "')",
-                "follow",
-              ),
+  function cell(x, k) {
+    const list = entries(x, k);
+    const txt = list[0]?.text ?? (k === "Context" ? x.founder?.text : "");
+    const old = b.tasks.filter((t) => t.link === x.id && !t.done);
+    const display = txt || (k === "Actionables" && old[0]?.text);
+    return (
+      '<div class="slot"><small>' +
+      heading(k) +
+      "</small>" +
+      btn(
+        display ? "<span>" + esc(display) + "</span>" : "+ Add",
+        "historyOf('" + x.id + "','" + k + "')",
+        display ? "excerpt" : "write",
+      ) +
+      "</div>"
+    );
+  }
+  function line(o) {
+    const kids = childrenOf(o),
+      id = o.id,
+      open = isOpen(id, kids, term);
+    const detail =
+      kids.length === 1
+        ? esc(kids[0].name) + " ↗"
+        : kids.length > 1
+          ? (open ? "▾ " : "▸ ") + kids.length + " centres"
+          : "";
+    return (
+      '<section class="orgBlock"><div class="directoryRow"><div class="identity">' +
+      btn(esc(o.ngo), "toggleOrg('" + id + "')", "orgTitle") +
+      (detail ? btn(detail, "toggleOrg('" + id + "')", "branch") : "") +
+      '<div class="pair">' +
+      btn("Edit NGO", "profile('" + id + "')") +
+      btn("+ Centre", "centre(null,'" + id + "')") +
+      '</div></div><div class="founderCell"><small>Founder</small>' +
+      btn(esc(o.founder?.name || "+ Founder"), "profile('" + id + "')") +
+      btn(
+        padlock + (o.hasContact ? "••••••" : "Contact"),
+        "contactPrompt('" + id + "')",
+        "masked",
+      ) +
+      "</div>" +
+      sections.map((k) => cell(o, k)).join("") +
+      "</div>" +
+      (kids.length > 1 && open
+        ? kids
+            .map(
+              (c) =>
+                '<div class="directoryRow childLine"><div class="identity">' +
+                btn(
+                  icon('<path d="M5 4v8q0 3 3 3h12m-5-5 5 5-5 5"/>') +
+                    esc(c.name),
+                  "historyOf('" + c.id + "')",
+                  "orgTitle",
+                ) +
+                btn("Edit centre", "centre('" + c.id + "')", "branch") +
+                "</div><div></div>" +
+                sections.map((k) => cell(c, k)).join("") +
+                "</div>",
             )
-            .join("") +
-          btn("+ Add", "editTask('','','" + c.id + "')", "sub") +
-          "</td></tr>"
-        );
-      })
-      .join("") +
-    "</tbody></table></div>" +
-    (!rows.length ? empty("No matching centres.") : "");
-  $("foot").innerHTML =
-    "<span>Select a centre or NGO name to open its notes.</span>" +
-    btn("CSV template ↓", "templateCSV()");
+            .join("")
+        : "") +
+      "</section>"
+    );
+  }
+  $("page").innerHTML =
+    '<div class="directoryTools"><div><h2>' +
+    regions[r] +
+    " NGOs</h2><small>" +
+    orgs.length +
+    (term ? " of " + b.orgs.length : "") +
+    " NGOs · " +
+    b.centres.length +
+    " centres</small></div><div>" +
+    btn("Import CSV", "uploadCSV()", "light") +
+    btn(padlock + "Export contacts", "contactPrompt()", "light") +
+    btn("+ Add centre", "centre()", "light") +
+    btn("+ Add NGO", "profile()", "rose") +
+    "</div></div>" +
+    (orgs.length
+      ? '<div class="directory"><div class="directoryRow titles">' +
+        ["NGO", "Founder & contact", ...sections.map(heading)]
+          .map((k) => "<div>" + k + "</div>")
+          .join("") +
+        "</div>" +
+        orgs.map(line).join("") +
+        "</div>"
+      : empty(
+          term
+            ? "No matches. Try another name."
+            : "Add an NGO or import your centres to get started.",
+        ));
+  $("foot").textContent =
+    "Select a field to see its history or add an entry. Keep contact details in the locked field.";
 }
-function centre(id) {
+function historyOf(id, kind = "Note") {
+  const c = recordById(id);
+  const child = D().centres.includes(c);
+  const old = D().tasks.filter((t) => t.link === id && !t.done);
+  pop(
+    c.ngo + (child ? " · " + c.name : ""),
+    '<div class="line sub">' +
+      (child
+        ? btn("Edit centre", "centre('" + id + "')")
+        : btn("Edit NGO", "profile('" + id + "')") +
+          btn("+ Add centre", "centre(null,'" + id + "')")) +
+      "</div>" +
+      '<form id="record"><label>Section<select name="kind">' +
+      sections
+        .map(
+          (k) =>
+            '<option value="' +
+            k +
+            '" ' +
+            (k === kind ? "selected" : "") +
+            ">" +
+            heading(k) +
+            "</option>",
+        )
+        .join("") +
+      "</select></label>" +
+      field(
+        "note",
+        kind === "Best practices"
+          ? "What makes this NGO or centre special?"
+          : "New entry",
+        "",
+        "area",
+      ) +
+      voiceBtn("record") +
+      ' <button class="rose">Save entry</button></form>' +
+      (c.founder?.text
+        ? '<p class="body"><small>Founder context</small><br>' +
+          esc(c.founder.text) +
+          "</p>"
+        : "") +
+      old
+        .map(
+          (t) =>
+            '<div class="log">Actionable · ' +
+            esc(t.text) +
+            (t.done ? " ✓" : "") +
+            "</div>",
+        )
+        .join("") +
+      c.history
+        .map(
+          (h, i) =>
+            '<div class="log"><div class="line"><small>' +
+            esc(heading(h.kind || "Note")) +
+            " · " +
+            date(h.d) +
+            "</small>" +
+            btn("Edit", "editEntry('" + id + "'," + i + ")", "sub") +
+            '</div><p class="body">' +
+            esc(h.text) +
+            "</p></div>",
+        )
+        .join(""),
+  );
+  $("record").onsubmit = (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target),
+      text = f.get("note").trim();
+    if (!text) return;
+    c.history.unshift({ kind: f.get("kind"), text, d: Date.now() });
+    save();
+    sheet();
+    historyOf(id, f.get("kind"));
+  };
+}
+function editEntry(id, i) {
+  const c = recordById(id),
+    h = c.history[i];
+  form(
+    "Edit " + heading(h.kind || "Note"),
+    field("text", "Entry", h.text, "area"),
+    (o) => {
+      if (!o.text) return false;
+      h.text = o.text;
+    },
+    () => c.history.splice(i, 1),
+  );
+}
+function contactPrompt(id) {
+  const region = r;
+  pop(
+    id
+      ? recordById(id).ngo + " · Founder contact"
+      : "Export " + regions[r] + " founder contacts",
+    '<form id="verify" autocomplete="off">' +
+      field("pass", "Private password", "", "password") +
+      '<button class="rose">' +
+      (id ? "Reveal contact" : "Download CSV") +
+      '</button><p role="alert" id="err"></p></form>',
+  );
+  const form = $("verify"),
+    error = $("err");
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const pass = form.elements.pass.value;
+    form.reset();
+    const args = { scope: "shared", region, id, pass };
+    form.querySelector("button").disabled = true;
+    try {
+      await pending;
+      if (failure) throw Error("Resolve unsaved changes first.");
+      const out = await api(id ? "contact" : "exportContacts", args);
+      if (!modal.open || form !== $("verify")) return;
+      if (!id) {
+        const quote = (x) =>
+          '"' +
+          String(x)
+            .replace(/^([\s]*[=+@-])/, "'$1")
+            .replaceAll('"', '""') +
+          '"';
+        const csv = [
+          ["NGO name", "Founder name", "Phone or email"],
+          ...out.rows.map((x) => [x.ngo, x.founder, x.contact]),
+        ]
+          .map((row) => row.map(quote).join(","))
+          .join("\r\n");
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(
+          new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" }),
+        );
+        a.download = regions[r] + "-founder-contacts.csv";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+        modal.close();
+        return;
+      }
+      if (out.version !== state.shared.version)
+        throw Error("The directory changed. Close and refresh.");
+      pop(
+        recordById(id).ngo,
+        '<form id="contactEdit" autocomplete="off">' +
+          field("value", "Founder phone or email", out.value, "text", false) +
+          '<div class="actions">' +
+          btn("Hide", "modal.close()", "light") +
+          '<button class="rose">Save & hide</button></div><p role="alert" id="contactError"></p></form>',
+      );
+      const editor = $("contactEdit");
+      const hide = () => {
+        if (editor === $("contactEdit")) modal.close();
+      };
+      const timeout = setTimeout(hide, 120000);
+      const onHidden = () => {
+        if (document.hidden) hide();
+      };
+      document.addEventListener("visibilitychange", onHidden);
+      modal.addEventListener(
+        "close",
+        () => {
+          clearTimeout(timeout);
+          document.removeEventListener("visibilitychange", onHidden);
+        },
+        { once: true },
+      );
+
+      editor.onsubmit = async (e) => {
+        e.preventDefault();
+        const value = editor.elements.value.value.trim();
+        editor.querySelector(".rose").disabled = true;
+        try {
+          const result = await api("updateContact", {
+            ...args,
+            version: out.version,
+            value,
+          });
+          if (state.shared.version === out.version) {
+            const base = JSON.parse(state.shared.base);
+            base[region].orgs.find((x) => x.id === id).hasContact = !!value;
+            db[region].orgs.find((x) => x.id === id).hasContact = !!value;
+            state.shared.base = state.shared.queued = JSON.stringify(base);
+            state.shared.version = result.version;
+          }
+          if (editor === $("contactEdit")) modal.close();
+          render();
+          notify("Contact saved");
+        } catch (err) {
+          if (editor === $("contactEdit")) {
+            $("contactError").textContent = err.message;
+            editor.querySelector(".rose").disabled = false;
+          }
+        }
+      };
+    } catch (err) {
+      error.textContent = err.message;
+      form.querySelector("button").disabled = false;
+    }
+  };
+}
+function centre(id, parent) {
   let b = D(),
     c = b.centres.find((x) => x.id === id);
   form(
     c ? "Edit centre" : "Add centre",
-    field("ngo", "NGO", c?.ngo) +
+    field(
+      "ngo",
+      "NGO",
+      c?.ngo || D().orgs.find((x) => x.id === parent)?.ngo,
+    ).replace("<input ", '<input list="organisations" ') +
+      '<datalist id="organisations">' +
+      b.orgs
+        .map((o) => '<option value="' + esc(o.ngo) + '"></option>')
+        .join("") +
+      "</datalist>" +
       field("name", "Centre", c?.name) +
       field("note", "New note (optional)", "", "area", false),
     (o) => {
@@ -1321,85 +1588,11 @@ function centre(id) {
       if (o.note) c.history.unshift({ text: o.note, d: Date.now() });
       filter = "";
       syncOrgs();
+      collapsed.clear();
+      expanded.add(D().orgs.find((x) => norm(x.ngo) === norm(o.ngo)).id);
     },
   );
 }
-function historyOf(id, kind = "Note") {
-  let c = D()
-      .centres.concat(D().orgs)
-      .find((x) => x.id === id),
-    centre = !!c.name;
-
-  pop(
-    c.ngo + (centre ? " · " + c.name : ""),
-    '<div class="line sub">' +
-      (centre
-        ? btn("Edit centre", "centre('" + id + "')")
-        : "General NGO notes") +
-      btn("+ To-do", "editTask('','','" + id + "')") +
-      "</div>" +
-      (centre ? "" : founderBox(c)) +
-      openFor(c)
-        .map(
-          (t) =>
-            '<div class="log">' +
-            btn(esc(t.text) + " · " + date(t.d), "editTask('" + t.id + "')") +
-            "</div>",
-        )
-        .join("") +
-      '<form id="record">' +
-      (centre
-        ? '<label>Section<select name="kind"><option ' +
-          (kind === "Context" ? "selected" : "") +
-          ">Context</option><option " +
-          (kind === "Note" ? "selected" : "") +
-          ">Note</option></select></label>"
-        : "") +
-      field("note", "New entry", "", "area") +
-      voiceBtn("record") +
-      ' <button class="rose">Save entry</button></form>' +
-      c.history
-        .map(
-          (x, i) =>
-            '<div class="log"><div class="line"><small>' +
-            esc(x.kind || "Note") +
-            " · " +
-            date(x.d) +
-            "</small>" +
-            (x.kind === "Issue"
-              ? btn(
-                  "Resolve",
-                  "resolveIssue('" + id + "'," + i + ")",
-                  "sub light",
-                )
-              : "") +
-            '</div><p class="body">' +
-            esc(x.text) +
-            "</p></div>",
-        )
-        .join(""),
-  );
-  $("record").onsubmit = (e) => {
-    e.preventDefault();
-    let data = new FormData(e.target);
-    if (!data.get("note").trim()) return;
-    c.history.unshift({
-      text: data.get("note").trim(),
-      kind: data.get("kind") || "Note",
-      d: Date.now(),
-    });
-    save();
-    sheet();
-    historyOf(id, data.get("kind") || "Note");
-  };
-}
-function resolveIssue(id, i) {
-  D().centres.find((c) => c.id === id).history[i].kind = "Resolved";
-  save();
-  sheet();
-  historyOf(id);
-}
-
 function templateCSV() {
   let a = document.createElement("a");
   a.href = URL.createObjectURL(
@@ -1436,8 +1629,8 @@ function readCSV(s) {
 }
 function uploadCSV() {
   pop(
-    "Import centres into " + regions[r],
-    '<p class="quiet">Use two columns in order. First <b>Centre name</b>, then <b>NGO name</b>. Each row adds one centre to this region. A header row is optional.</p>' +
+    "Import NGOs and centres into " + regions[r],
+    '<p class="quiet">Use two columns in order. First <b>Centre name</b>, then <b>NGO name</b>. Leave Centre name blank to add just the NGO. A header row is optional.</p>' +
       btn("Download CSV template", "templateCSV()", "sub light") +
       '<input id="file" type="file" accept=".csv,text/csv"><div id="preview"></div><p class="sub">Names are matched ignoring case and extra spaces. New pairs are added. Missing rows stay in the notebook. Renames count as new pairs.</p><div class="actions">' +
       btn("Cancel", "modal.close()") +
@@ -1473,6 +1666,7 @@ function uploadCSV() {
         );
       if (centreHeader(headers[0]) && ngoHeader(headers[1])) data.shift();
       let seen = new Set(D().centres.map((x) => identity(x.ngo, x.name))),
+        orgNames = new Set(D().orgs.map((o) => norm(o.ngo))),
         skip = 0,
         other = 0,
         known = 0;
@@ -1480,16 +1674,17 @@ function uploadCSV() {
       for (let row of data) {
         let ngo = row[a],
           name = row[b];
-        if (!ngo || !name || row.length !== 2) {
+        if (!ngo || row.length !== 2) {
           skip++;
           continue;
         }
         let k = identity(ngo, name);
-        if (seen.has(k)) {
+        if (!name ? orgNames.has(norm(ngo)) : seen.has(k)) {
           known++;
           continue;
         }
         seen.add(k);
+        orgNames.add(norm(ngo));
         csvRows.push({ id: uid(), ngo, name, history: [] });
       }
       p.innerHTML =
@@ -1519,9 +1714,11 @@ function uploadCSV() {
   button.onclick = () => {
     if (!csvRows.length) return;
     let old = D().centres;
-    D().centres = old.concat(csvRows);
+    D().centres = old.concat(csvRows.filter((x) => x.name));
+    for (const x of csvRows)
+      if (!x.name) D().orgs.push({ id: x.id, ngo: x.ngo, history: [] });
     syncOrgs();
-    notify(csvRows.length + " centres added to " + regions[r]);
+    notify(csvRows.length + " rows added to " + regions[r]);
     csvRows = [];
     modal.close();
     go(r, 1);
@@ -1547,7 +1744,6 @@ function searchAll(scope = false) {
         i === 2 ? "Feedback" : "General notes",
         n.title + " " + n.text,
       ]),
-      ...b.tasks.map((t) => [i, t.id, i === 2 ? "To-do" : "Reminder", t.text]),
       ...(i === 2
         ? []
         : b.centres
@@ -1557,7 +1753,8 @@ function searchAll(scope = false) {
               c.id,
               c.ngo + " " + (c.name || ""),
               [
-                ...Object.values(c.founder || {}),
+                c.founder?.name,
+                c.founder?.text,
                 ...c.history.map((h) => h.text),
               ].join(" "),
             ])),
@@ -1601,10 +1798,7 @@ function jump(id, i = r, priv = false) {
   if (!priv && i !== 2) {
     let b = db[i];
     if (b.notes.some((n) => n.id === id)) go(i, 0);
-    else if (b.tasks.some((t) => t.id === id)) {
-      go(i, 3);
-      $("page").querySelector("details")?.setAttribute("open", "");
-    } else {
+    else {
       go(i, 1);
       historyOf(id);
       return;

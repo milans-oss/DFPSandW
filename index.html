@@ -8,16 +8,7 @@
   <body>
     <section id="login" class="box">
       <h1>DFP West and South</h1>
-      <p id="message">Enter the team password to open the workspace.</p>
-      <form id="signin" class="gate" hidden>
-        <label>Your name · shown in edit history
-          <input name="name" autocomplete="nickname" maxlength="40" placeholder="Optional" />
-        </label>
-        <label>Team password
-          <input name="pass" type="password" autocomplete="current-password" required />
-        </label>
-        <button class="rose">Open workspace</button>
-      </form>
+      <p id="message">Loading…</p>
     </section>
     <main hidden id="workspace">
       <header>
@@ -39,10 +30,7 @@
       <div class="status">
         <span id="status" role="status"></span
         ><button onclick="refreshData()">Refresh</button
-        ><button onclick="historyLog()">Edit history</button><br /><span
-          id="account"
-        ></span
-        ><button onclick="location.reload()">Sign out</button>
+        ><button onclick="historyLog()">Edit history</button>
       </div>
     </main>
     <dialog id="speech"></dialog>
