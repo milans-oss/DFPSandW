@@ -4603,3 +4603,57 @@ summary {
 #modal #record .routePreview[hidden] {
   display: none;
 }
+.map54 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  border: 1px solid #e6e3e5;
+  border-radius: 14px;
+  margin: 12px 0;
+  padding: 12px;
+  min-width: 0;
+}
+#modal .map54 label {
+  margin: 0;
+  min-width: 0;
+}
+#modal .map54 :is(select, input) {
+  width: 100%;
+  min-width: 0;
+}
+.map54 .sub {
+  grid-column: 1/-1;
+  justify-self: end;
+  color: #af2941;
+}
+.mapLine54 {
+  display: block;
+  font-size: 13px;
+  color: #6c6369;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  margin: 4px 0;
+}
+.mapDetails54 summary {
+  cursor: pointer;
+  color: #ab253f;
+  font-size: 14px;
+  padding: 8px 0;
+}
+.mapDetails54 button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  margin: 5px 0;
+}
+#modal .story52 .branch {
+  white-space: normal;
+  text-align: left;
+}
+@media (max-width: 600px) {
+  .map54 label:nth-child(3),
+  .map54 label:nth-child(4) {
+    grid-column: 1/-1;
+  }
+}

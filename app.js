@@ -1255,6 +1255,7 @@ function describe(x) {
   if (typeof x === "string") return x;
   return [
     x.ngo,
+    ...(x.mappings || []).map(desc54),
     x.pm,
     x.vendor,
     x.model,
@@ -2221,6 +2222,7 @@ const childrenOf = (o) =>
 const recordText = (x) =>
   [
     x.ngo,
+    ...(x.mappings || []).map(desc54),
     x.pm,
     x.vendor,
     x.model,
@@ -2266,6 +2268,11 @@ const entries = (x, k) => x.history.filter((h) => (h.kind || "Note") === k);
 function profile(id) {
   if (id) remember52(r, id);
   const o = id && recordById(id);
+  const mixed = o
+    ? ["pm", "vendor", "model"].filter(
+        (k) => new Set(group54(o).map((m) => norm(m[k]))).size > 1,
+      )
+    : [];
   form(
     o ? "Edit NGO" : "Add NGO",
     field("ngo", "NGO name", o?.ngo) +
@@ -2300,6 +2307,16 @@ function profile(id) {
       else D().orgs.push(a);
       a.ngo = x.ngo;
       remember52(r, a.id);
+      for (const k of ["vendor", "model", "pm"]) {
+        if (mixed.includes(k)) x[k] = a[k] || "";
+        else if ((a[k] || "") !== x[k])
+          for (const c of childrenOf(a))
+            if (c.mappings)
+              set54(
+                c,
+                c.mappings.map((m) => ({ ...m, [k]: x[k] })),
+              );
+      }
       a.pm = x.pm;
       if (o && a.vendor !== x.vendor) a.hideSupply = false;
       a.vendor =
@@ -2314,6 +2331,23 @@ function profile(id) {
       filter = "";
     },
   );
+  if (mixed.length) {
+    for (const k of mixed) $("edit").elements[k].closest("label").hidden = true;
+    $("edit").insertAdjacentHTML(
+      "afterbegin",
+      '<details class="mapDetails54"><summary>Assignments by centre</summary>' +
+        childrenOf(o)
+          .map((c) =>
+            btn(
+              esc(c.name) + summary54(c, o),
+              "centre('" + c.id + "')",
+              "light",
+            ),
+          )
+          .join("") +
+        "</details>",
+    );
+  }
   const contextRoutes = contextHints53($("edit").elements.context),
     noteRoutes = routePreview($("edit").elements.note);
   $("edit").elements.note.placeholder = "What happened?";
@@ -2706,7 +2740,7 @@ function canonicalState(s) {
   return stateNames().find((x) => norm(x) === norm(s)) || s;
 }
 function orgStates(o) {
-  return unique([o.state, ...childrenOf(o).map((c) => c.state)]);
+  return unique([o.state, ...values54(group54(o), "state")]);
 }
 function addMenu() {
   pop(
@@ -2940,7 +2974,11 @@ function deleteDirectory(id) {
     b.events = (b.events || []).filter((e) => !orgIds.has(e.org));
     b.notes = b.notes.filter((n) => !n.quick || !orgIds.has(n.org));
     b.orgs = b.orgs.filter((o) => !orgIds.has(o.id));
+    const changedNames = new Set(
+      b.centres.filter((c) => centreIds.has(c.id)).map((c) => norm(c.ngo)),
+    );
     b.centres = b.centres.filter((c) => !centreIds.has(c.id));
+    for (const o of b.orgs) if (changedNames.has(norm(o.ngo))) update54(o, b);
     b.tasks = b.tasks.filter(
       (t) => !orgIds.has(t.link) && !centreIds.has(t.link),
     );
@@ -2975,10 +3013,20 @@ function coverage() {
     '<img class="mapBig" src="./india.svg" alt="DFP coverage highlighted in red"><p>Andhra Pradesh · Goa · Gujarat · Karnataka · Kerala · Madhya Pradesh · Maharashtra · Rajasthan · Tamil Nadu · Telangana</p><p>Andaman and Nicobar Islands · Daman and Diu · Lakshadweep · Puducherry</p><small>Territory markers enlarged. Adapted from <a href="https://mapsvg.com/maps/india">MapSVG</a> via @svg-maps/india · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></small>',
   );
 }
-const models = ["Raw material", "Cooked meal"],
+const models = ["Raw material", "Cooked meal", "Subgrant"],
   istToday = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+function vendorList54(a) {
+  const seen = new Set();
+  return a
+    .filter((t) => {
+      if (!t || seen.has(norm(t))) return false;
+      seen.add(norm(t));
+      return true;
+    })
+    .sort((a, b) => a.localeCompare(b));
+}
 function vendorNames() {
-  return unique(D().orgs.map((o) => o.vendor));
+  return vendorList54(D().orgs.flatMap((o) => values54(group54(o), "vendor")));
 }
 const groups = [
   ["cost", "suppliers", "bid", "feedback"],
@@ -3089,13 +3137,13 @@ function asRows(k, b = D()) {
   for (const o of b.orgs) {
     if (k === "cost" && !o.hideCost)
       mapped(o, {
-        vendor: o.vendor || "",
+        vendor: joined54(o, "vendor", b),
+        pms: values54(group54(o, b), "pm"),
         reports: o.costReports || [],
         raised: o.cost === "Raised" ? "Yes" : "No",
         due: (o.nextCost || "").slice(0, 7),
       });
-    if (k === "suppliers" && o.vendor && !o.hideSupply)
-      mapped(o, { vendor: o.vendor, model: o.model });
+    if (k === "suppliers" && !o.hideSupply) a.push(...suppliers54(o, b));
     if (
       k === "bid" &&
       (o.bidNote ||
@@ -3140,6 +3188,11 @@ function lateCost(x) {
   return x.raised !== "Yes" && x.due && istToday() >= x.due + "-10";
 }
 function removeTrack(b, k, x) {
+  if (x.origin === "mapping") {
+    const o = b.orgs.find((t) => t.id === x.link);
+    (o.hiddenPairs ??= []).push(x.key);
+    return;
+  }
   if (x.origin === "org") {
     const o = b.orgs.find((o) => o.id === x.id);
     if (k === "cost")
@@ -3218,6 +3271,42 @@ function putTrack(b, k, input, old) {
   const org = b.orgs.find((o) => norm(o.ngo) === norm(z.ngo || ""));
 
   if (org) z.ngo = org.ngo;
+  if (k === "suppliers" && old?.origin === "mapping") {
+    setSupplier54(b, org, old, z);
+    return;
+  }
+  if (
+    k === "suppliers" &&
+    org &&
+    b.centres.some((c) => norm(c.ngo) === norm(org.ngo) && c.mappings)
+  ) {
+    const rows = group54(org, b);
+    if (
+      rows.some(
+        (m) => identity(m.vendor, m.model) === identity(z.vendor, z.model),
+      )
+    ) {
+      org.hiddenPairs = (org.hiddenPairs || []).filter(
+        (x) => x !== identity(z.vendor, z.model),
+      );
+      org.hideSupply = false;
+      return;
+    }
+    if (rows.some((m) => m.vendor))
+      throw Error("Edit the centre assignment in NGOs for " + org.ngo + ".");
+    for (const c of b.centres.filter((c) => norm(c.ngo) === norm(org.ngo)))
+      set54(
+        c,
+        links54(c, org).map((m) => ({
+          ...m,
+          vendor: z.vendor,
+          model: z.model || m.model,
+        })),
+      );
+    org.hideSupply = false;
+    update54(org, b);
+    return;
+  }
   if (k === "best" || k === "pipeline") {
     let schools = (b.schools ??= []),
       x =
@@ -3290,10 +3379,25 @@ function putTrack(b, k, input, old) {
     }
   }
   if (k === "cost" && org) {
-    if (z.vendor && org.vendor && norm(z.vendor) !== norm(org.vendor))
+    if (
+      z.vendor &&
+      joined54(org, "vendor", b) &&
+      !values54(group54(org, b), "vendor")
+        .concat(joined54(org, "vendor", b))
+        .some((t) => norm(t) === norm(z.vendor))
+    )
       throw Error("Change this NGO’s vendor in the directory first.");
     if (old?.origin === "logs") removeTrack(b, k, old);
-    if (z.vendor && !org.vendor) org.vendor = z.vendor;
+    if (z.vendor && !joined54(org, "vendor", b)) {
+      org.vendor = z.vendor;
+      for (const c of b.centres.filter(
+        (c) => norm(c.ngo) === norm(org.ngo) && c.mappings,
+      ))
+        set54(
+          c,
+          c.mappings.map((m) => ({ ...m, vendor: z.vendor })),
+        );
+    }
     Object.assign(org, {
       cost: z.raised === "Yes" ? "Raised" : "Pending",
       nextCost: z.due,
@@ -3312,7 +3416,7 @@ function putTrack(b, k, input, old) {
     Object.assign(org, { vendor: z.vendor, model: z.model, hideSupply: false });
     return;
   }
-  if (k === "message" && !z.pm) z.pm = org?.pm || "";
+  if (k === "message" && !z.pm) z.pm = org ? joined54(org, "pm", b) : "";
   const logs = (b.logs ??= []);
   let x = logs.find((y) => y.id === old?.id);
   if (k === "message" || k === "cost") {
@@ -3355,7 +3459,9 @@ function ngoPicker(f, k) {
     tags = $("pickedNames");
   const matching = () =>
     pool.filter((o) =>
-      norm([o.ngo, o.pm, ...orgStates(o)].join(" ")).includes(norm(q.value)),
+      norm([o.ngo, joined54(o, "pm"), ...orgStates(o)].join(" ")).includes(
+        norm(q.value),
+      ),
     );
   function sync() {
     $("pickedCount").textContent = selected.size
@@ -3381,14 +3487,19 @@ function ngoPicker(f, k) {
       f.pm.closest("label").hidden = selected.size > 1;
       f.pm.value =
         selected.size === 1
-          ? pool.find((o) => norm(o.ngo) === norm(f.ngo.value))?.pm || ""
+          ? joined54(
+              pool.find((o) => norm(o.ngo) === norm(f.ngo.value)) || {
+                ngo: "",
+              },
+              "pm",
+            )
           : "";
     }
     if (k === "cost") {
       f.vendor.closest("label").hidden = selected.size !== 1;
       const o = pool.find((a) => norm(a.ngo) === norm(f.ngo.value));
-      f.vendor.readOnly = !!o?.vendor;
-      f.vendor.value = o?.vendor || "";
+      f.vendor.readOnly = !!o && !!joined54(o, "vendor");
+      f.vendor.value = o ? joined54(o, "vendor") : "";
     }
   }
   function draw() {
@@ -3534,7 +3645,11 @@ function trackEdit(id) {
           ? "area"
           : "text";
     let el = field(f, fields[f], val, type, false);
-    if (f === "ngo" && x && (x.origin === "org" || k === "cost"))
+    if (
+      f === "ngo" &&
+      x &&
+      (x.origin === "org" || x.origin === "mapping" || k === "cost")
+    )
       el = el.replace("<input ", "<input readonly ");
     if (f === "vendor" && k === "cost" && x?.origin === "org")
       el = el.replace("<input ", "<input readonly ");
@@ -3557,6 +3672,8 @@ function trackEdit(id) {
     }
     html += el;
   }
+  if (x?.origin === "mapping" && x.centres.length)
+    html += '<p class="sub">Applies to ' + esc(x.centre) + "</p>";
   if (k === "feedback")
     html += pick(
       "partner",
@@ -3625,10 +3742,10 @@ function trackEdit(id) {
   if (f.ngo && !multi)
     f.ngo.oninput = () => {
       const o = D().orgs.find((o) => norm(o.ngo) === norm(f.ngo.value));
-      if (f.pm) f.pm.value = o?.pm || "";
+      if (f.pm) f.pm.value = o ? joined54(o, "pm") : "";
       if (k === "cost") {
-        f.vendor.value = o?.vendor || "";
-        f.vendor.readOnly = !!o?.vendor;
+        f.vendor.value = o ? joined54(o, "vendor") : "";
+        f.vendor.readOnly = !!o && !!joined54(o, "vendor");
         f.due.value = (o?.nextCost || "").slice(0, 7);
         f.raised.value = o?.cost === "Raised" ? "Yes" : "No";
       }
@@ -3727,7 +3844,9 @@ function operations() {
     (topic
       ? choice(
           "All " + (topic === "category" ? "topics" : topic + "s"),
-          unique(pool.map((x) => x[topic])),
+          (topic === "vendor" ? vendorList54 : unique)(
+            pool.map((x) => x[topic]),
+          ),
           trackFilter,
           "trackFilter=this.value;sheet()",
         )
@@ -3743,7 +3862,7 @@ function operations() {
     (k === "message" || k === "cost"
       ? choice(
           "All PMs",
-          unique(pool.map((x) => x.pm || recordById(x.id)?.pm)),
+          unique(pool.flatMap((x) => x.pms || [x.pm || recordById(x.id)?.pm])),
           pmFilter,
           "pmFilter=this.value;sheet()",
         )
@@ -3762,8 +3881,11 @@ function operations() {
               : "Not raised"
             : x.status;
       return (
-        (!pmFilter || pm === pmFilter) &&
-        (!trackFilter || x[topic] === trackFilter) &&
+        (!pmFilter || pm === pmFilter || x.pms?.includes(pm)) &&
+        (!trackFilter ||
+          (topic === "vendor"
+            ? norm(x[topic] || "") === norm(trackFilter)
+            : x[topic] === trackFilter)) &&
         (!vendorFilter ||
           status === vendorFilter ||
           (vendorFilter === "Overdue" && lateCost(x))) &&
@@ -3800,6 +3922,16 @@ function operations() {
               value || "—",
               f === keys[0] ? "dark" : "",
             );
+            if (f === "ngo" && x.centres?.length)
+              html +=
+                '<details class="mapDetails54"><summary>' +
+                x.centres.length +
+                (x.centres.length === 1 ? " centre" : " centres") +
+                "</summary>" +
+                x.centres
+                  .map((n) => '<small class="mapLine54">' + esc(n) + "</small>")
+                  .join("") +
+                "</details>";
             if (f === keys[0] && x.noteSource)
               html += '<small class="via">From notes</small>';
             if (f === "ngo" && x.reports?.length)
@@ -3873,11 +4005,16 @@ function operations() {
       visible.length +
       " communicated";
   if (k === "suppliers" && visible.length)
-    summary = unique(visible.map((x) => x.vendor))
+    summary = vendorList54(visible.map((x) => x.vendor))
       .map((t) => {
-        const list = visible.filter((x) => x.vendor === t),
+        const list = visible.filter((x) => norm(x.vendor) === norm(t)),
           n = unique(list.map((x) => x.ngo)).length,
-          c = list.reduce((v, x) => v + (x.ngo ? childrenOf(x).length : 0), 0);
+          c = unique(
+            list.flatMap(
+              (x) =>
+                x.centres || (x.ngo ? childrenOf(x).map((t) => t.name) : []),
+            ),
+          ).length;
         return (
           esc(t) +
           " · " +
@@ -4175,7 +4312,8 @@ function passportBar() {
 function chooseVisit() {
   const all = partners().sort(
     (a, b) =>
-      Number(b.o.pm === viewer) - Number(a.o.pm === viewer) ||
+      Number(values54(group54(b.o, db[b.i]), "pm").includes(viewer)) -
+        Number(values54(group54(a.o, db[a.i]), "pm").includes(viewer)) ||
       a.o.ngo.localeCompare(b.o.ngo),
   );
   pop(
@@ -4189,8 +4327,8 @@ function chooseVisit() {
       norm(
         [
           o.ngo,
-          o.pm,
-          o.state,
+          joined54(o, "pm", db[i]),
+          joined54(o, "state", db[i]),
           ...db[i].centres
             .filter((c) => norm(c.ngo) === norm(o.ngo))
             .map((c) => c.name),
@@ -4206,7 +4344,7 @@ function chooseVisit() {
               esc(
                 [
                   regions[i],
-                  o.pm,
+                  joined54(o, "pm", db[i]),
                   lastVisit(o)
                     ? "Last visited " + visitLabel(lastVisit(o))
                     : "",
@@ -4530,17 +4668,27 @@ function journal() {
   modal.scrollTop = 0;
 }
 
+function match54(m, o) {
+  return (
+    (!vendorFilter || norm(m.vendor) === norm(vendorFilter)) &&
+    (!modelFilter || m.model === modelFilter) &&
+    (!locationFilter ||
+      (m.state || o.state || "Unassigned") === locationFilter) &&
+    (!pmFilter || (m.pm || "Unassigned") === pmFilter)
+  );
+}
 function sheet() {
   if (v === 4) return operations();
   if (v === 5) return schoolView();
   const ops = false;
   const orgs = D()
     .orgs.filter((o) => {
-      const kids = childrenOf(o);
+      const kids = childrenOf(o),
+        maps = group54(o);
       const vals = {
-        Vendor: o.vendor,
-        Model: o.model,
-        PM: o.pm,
+        Vendor: values54(maps, "vendor").join(" "),
+        Model: values54(maps, "model").join(" "),
+        PM: values54(maps, "pm").join(" "),
         State: orgStates(o).join(" "),
         NGO: o.ngo,
         Head: o.founder?.name,
@@ -4561,14 +4709,7 @@ function sheet() {
       };
       const val = vals[column] || "";
       return (
-        ((ops && group === 0 && section === 1) ||
-          !vendorFilter ||
-          o.vendor === vendorFilter) &&
-        (!modelFilter || o.model === modelFilter) &&
-        (!locationFilter ||
-          orgStates(o).includes(locationFilter) ||
-          (locationFilter === "Unassigned" && !orgStates(o).length)) &&
-        (!pmFilter || (o.pm || "Unassigned") === pmFilter) &&
+        maps.some((m) => match54(m, o)) &&
         (!condition ||
           (condition === "Is empty"
             ? !val
@@ -4612,7 +4753,9 @@ function sheet() {
     );
   const pm = choice(
     "All PMs",
-    unique(D().orgs.map((o) => o.pm || "Unassigned")),
+    unique(
+      D().orgs.flatMap((o) => group54(o).map((m) => m.pm || "Unassigned")),
+    ),
     pmFilter,
     "pmFilter=this.value;sheet()",
   );
@@ -4658,7 +4801,12 @@ function sheet() {
   let rows = "";
   for (const o of orgs) {
     const id = o.id,
-      kids = childrenOf(o),
+      kids = childrenOf(o).filter((c) =>
+        links54(c, o).some((m) => match54(m, o)),
+      ),
+      maps = group54(o).filter((m) => match54(m, o)),
+      vendors = values54(maps, "vendor"),
+      meals = values54(maps, "model"),
       edit = "profile('" + id + "')",
       notes = otherNotes(o);
     const open = expanded.has(id),
@@ -4672,7 +4820,7 @@ function sheet() {
       '<tr data-org52="' +
       id +
       '"><td>' +
-      cellButton("Edit PM", edit, o.pm) +
+      cellButton("Edit PM", edit, values54(maps, "pm").join(", ")) +
       '</td><td><div class="orgName">' +
       cellButton(o.ngo, "story52('" + id + "')", o.ngo, "dark") +
       btn(
@@ -4690,12 +4838,8 @@ function sheet() {
         "pencil",
       ) +
       "</div>" +
-      (o.vendor || o.model
-        ? btn(
-            esc([o.vendor, o.model].filter(Boolean).join(" · ")),
-            edit,
-            "tagline",
-          )
+      (vendors.length || meals.length
+        ? btn(esc([...vendors, ...meals].join(" · ")), edit, "tagline")
         : "") +
       (kids.length > 1
         ? btn(
@@ -4703,11 +4847,16 @@ function sheet() {
             nameAction,
             "branch",
           )
-        : single && norm(kids[0].name) !== norm(o.ngo)
+        : single &&
+            (norm(kids[0].name) !== norm(o.ngo) || kids[0].mappings?.length > 1)
           ? btn(esc(kids[0].name), nameAction, "branch")
           : "") +
       "</td><td>" +
-      cellButton("State", edit, orgStates(o).join(", ")) +
+      cellButton(
+        "State",
+        edit,
+        unique(maps.map((m) => m.state || o.state)).join(", "),
+      ) +
       "</td><td>" +
       cellButton("Edit head", edit, o.founder?.name) +
       `<button class="secret" aria-label="Head contact" onclick="editVisibleContact('${id}')">` +
@@ -4739,6 +4888,7 @@ function sheet() {
         rows +=
           '<tr class="kid"><td></td><td colspan="2">' +
           cellButton(c.name, fn, c.name) +
+          summary54(c, o, true) +
           '</td><td colspan="4">' +
           cellButton("Centre notes", fn, c.history[0]?.text) +
           "</td></tr>";
@@ -5083,38 +5233,40 @@ function contactPrompt(id) {
           ],
           ...out.rows.flatMap((x) => {
             const o = x.org;
-            return (x.kids.length ? x.kids : [null]).map((c) => [
-              o.pm || "",
-              o.ngo,
-              o.vendor || "",
-              o.model || "",
-              (o.nextCost || "").slice(0, 7),
-              o.state || "",
-              c?.state || "",
-              x.founder,
-              x.contact,
-              contextText(o),
-              log(otherNotes(o)),
-              c?.name || "",
-              log(c?.history || []),
-              o.cost || "",
-              o.supply || "",
-              o.issues || "",
-              o.founder?.text || "",
-              log(entries(o, "Context")),
-              o.compliance || "",
-              o.price || "",
-              o.proposal || "",
-              o.bid || "",
-              o.bidNote || "",
-              o.bidDate || "",
-              o.bidOut || "",
-              o.bidDone || "",
-              o.reviewDate || "",
-              lastVisit(o),
-              visitList(o).filter((has) => has.status === "Open").length,
-              visitList(o).map(visitText).join("\n"),
-            ]);
+            return (x.kids.length ? x.kids : [null]).flatMap((c) =>
+              links54(c, o).map((m) => [
+                m.pm,
+                o.ngo,
+                m.vendor,
+                m.model,
+                (o.nextCost || "").slice(0, 7),
+                o.state || "",
+                m.state,
+                x.founder,
+                x.contact,
+                contextText(o),
+                log(otherNotes(o)),
+                c?.name || "",
+                log(c?.history || []),
+                o.cost || "",
+                o.supply || "",
+                o.issues || "",
+                o.founder?.text || "",
+                log(entries(o, "Context")),
+                o.compliance || "",
+                o.price || "",
+                o.proposal || "",
+                o.bid || "",
+                o.bidNote || "",
+                o.bidDate || "",
+                o.bidOut || "",
+                o.bidDone || "",
+                o.reviewDate || "",
+                lastVisit(o),
+                visitList(o).filter((has) => has.status === "Open").length,
+                visitList(o).map(visitText).join("\n"),
+              ]),
+            );
           }),
         ]
           .map((row) => row.map(quote).join(","))
@@ -5206,10 +5358,9 @@ function centre(id, parent) {
         .join("") +
       "</datalist>" +
       field("name", "Centre", c?.name) +
-      stateField(
-        c?.state ||
-          D().orgs.find((o) => norm(o.ngo) === norm(c?.ngo || ""))?.state,
-      ) +
+      '<div id="mappings54"></div><datalist id="vendorList54">' +
+      options(vendorNames()) +
+      '</datalist><button type="button" class="light" id="another54">Another assignment</button>' +
       field("note", "New note (optional)", "", "area", false),
     (o) => {
       if (!o.ngo || !o.name) return false;
@@ -5221,9 +5372,13 @@ function centre(id, parent) {
         c = { id: uid(), history: [] };
         b.centres.push(c);
       }
+      const previous = b.orgs.find((t) => norm(t.ngo) === norm(c.ngo || ""));
       c.ngo = o.ngo;
       c.name = o.name;
-      c.state = canonicalState(o.state);
+      set54(
+        c,
+        readMappings().map((x) => ({ ...x, state: canonicalState(x.state) })),
+      );
       if (o.note)
         c.history.unshift({
           text: o.note,
@@ -5232,11 +5387,14 @@ function centre(id, parent) {
         });
       filter = "";
       syncOrgs();
+      update54(previous);
+      update54(b.orgs.find((t) => norm(t.ngo) === norm(c.ngo)));
       if (o.note) routeWork(b, c, c.history[0]);
       collapsed.clear();
       expanded.add(D().orgs.find((x) => norm(x.ngo) === norm(o.ngo)).id);
     },
   );
+  const readMappings = mappingEditor54($("edit"), c, parent);
   const routes = routePreview($("edit").elements.note);
   if (c)
     $("edit")
@@ -5285,233 +5443,358 @@ function readCSV(s) {
   if (q) throw Error("Unclosed quotation mark. Check the CSV file.");
   return data;
 }
+const mapKeys54 = ["pm", "state", "vendor", "model"];
+function links54(c, o) {
+  return c?.mappings?.length
+    ? c.mappings
+    : [
+        {
+          pm: o?.pm || "",
+          state: c?.state || o?.state || "",
+          vendor: o?.vendor || "",
+          model: o?.model || "",
+        },
+      ];
+}
+function group54(o, b = D()) {
+  const kids = b.centres.filter((c) => norm(c.ngo) === norm(o.ngo));
+  return (kids.length ? kids : [null]).flatMap((c) =>
+    links54(c, o).map((m) => ({
+      ...m,
+      centre: c?.name || "",
+      cid: c?.id || "",
+    })),
+  );
+}
+const values54 = (a, k) => unique(a.map((m) => m[k]));
+const joined54 = (o, k, b = D()) => values54(group54(o, b), k).join(", ");
+const mapID54 = (m) => JSON.stringify(mapKeys54.map((k) => norm(m[k] || "")));
+function set54(c, rows) {
+  c.mappings = [...new Map(rows.map((m) => [mapID54(m), m])).values()];
+  const states = values54(c.mappings, "state");
+  c.state = states.length === 1 ? states[0] : "";
+}
+function update54(o, b = D()) {
+  if (!o) return;
+  const rows = group54(o, b);
+  if (!rows.some((m) => m.cid)) return;
+  for (const c of b.centres)
+    if (norm(c.ngo) === norm(o.ngo) && !c.mappings) set54(c, links54(c, o));
+  for (const k of ["pm", "vendor", "model"])
+    o[k] = rows.every((m) => norm(m[k]) === norm(rows[0][k])) ? rows[0][k] : "";
+}
+function desc54(m) {
+  return [m.pm, m.state, m.vendor, m.model].filter(Boolean).join(" · ");
+}
+function summary54(c, o, filter = false) {
+  return links54(c, o)
+    .filter((m) => !filter || match54(m, o))
+    .map((m) => '<small class="mapLine54">' + esc(desc54(m)) + "</small>")
+    .join("");
+}
+function feedbackVendor54(o, b, centre, text) {
+  const vendors = vendorList54(
+    group54(o, b)
+      .filter((m) => !centre || m.centre === centre)
+      .map((m) => m.vendor),
+  );
+  if (vendors.length === 1) return vendors[0];
+  const named = vendors.filter((v) => tokens52(text).includes(tokens52(v)));
+  return named.length === 1 ? named[0] : "Unassigned";
+}
+function suppliers54(o, b) {
+  const groups = new Map();
+  for (const m of group54(o, b)) {
+    if (!m.vendor) continue;
+    const key = identity(m.vendor, m.model);
+    if (!groups.has(key))
+      groups.set(key, {
+        id: o.id + "_v" + groups.size,
+        link: o.id,
+        origin: "mapping",
+        ngo: o.ngo,
+        vendor: m.vendor,
+        model: m.model,
+        centres: [],
+        pms: [],
+        key,
+      });
+    const x = groups.get(key);
+    x.centres = unique([...x.centres, m.centre]);
+    x.pms = unique([...x.pms, m.pm]);
+  }
+  return [...groups.values()]
+    .filter((x) => !o.hiddenPairs?.includes(x.key))
+    .map((x) => ({ ...x, centre: x.centres.join(", "), pm: x.pms.join(", ") }));
+}
+function setSupplier54(b, o, old, z) {
+  for (const c of b.centres.filter((c) => norm(c.ngo) === norm(o.ngo)))
+    set54(
+      c,
+      links54(c, o).map((m) =>
+        identity(m.vendor, m.model) === old.key
+          ? { ...m, vendor: z.vendor, model: z.model }
+          : m,
+      ),
+    );
+  if (identity(o.vendor || "", o.model || "") === old.key)
+    Object.assign(o, { vendor: z.vendor, model: z.model });
+  o.hiddenPairs = (o.hiddenPairs || []).filter(
+    (k) => k !== identity(z.vendor, z.model),
+  );
+  update54(o, b);
+}
+function mappingEditor54(f, c, parent) {
+  const org = () =>
+    D().orgs.find((o) => norm(o.ngo) === norm(f.elements.ngo.value));
+  const host = $("mappings54");
+  function add(m) {
+    const row = document.createElement("fieldset");
+    row.className = "map54";
+    row.innerHTML =
+      field("owner54", "PM", m.pm, "text", false) +
+      field("state54", "State", m.state, "text", false) +
+      field("vendor54", "Vendor", m.vendor, "text", false).replace(
+        "<input ",
+        '<input list="vendorList54" ',
+      ) +
+      pick("model54", "Meal model", ["", ...models], m.model) +
+      '<button type="button" class="sub">Remove assignment</button>';
+    row.querySelector("button").onclick = () => {
+      if (host.children.length > 1) row.remove();
+      refresh();
+    };
+    host.append(row);
+    refresh();
+  }
+  function refresh() {
+    for (const row of host.children)
+      row.querySelector("button").hidden = host.children.length === 1;
+  }
+  for (const m of links54(c, org())) add(m);
+  $("another54").onclick = () => {
+    const last = read().at(-1);
+    add({ ...last, vendor: "" });
+    host.lastChild.querySelector("[name=vendor54]").focus();
+  };
+  if (!c)
+    f.elements.ngo.addEventListener("change", () => {
+      if (host.children.length === 1) {
+        const m = links54(null, org())[0];
+        host.firstChild.querySelectorAll("input,select").forEach((el, i) => {
+          if (!el.value) el.value = m[mapKeys54[i]];
+        });
+      }
+    });
+  function read() {
+    return [...host.children].map((row) =>
+      Object.fromEntries(
+        mapKeys54.map((k, i) => [
+          k,
+          row.querySelectorAll("input,select")[i].value.trim(),
+        ]),
+      ),
+    );
+  }
+  return read;
+}
 function uploadCSV() {
   pop(
     "Import NGOs and centres into " + regions[r],
-    '<p class="quiet">Use Centre name, NGO name, optional PM name, State, Vendor, Meal model and Last visited (YYYY-MM-DD). A supplied PM updates the NGO assignment. Leave Centre name blank to add just the NGO. A header row is optional.</p>' +
+    '<p class="quiet">One row per centre assignment. Repeat the centre for another vendor, PM, state or meal model. Blank fields keep existing details.</p>' +
       btn("Download CSV template", "templateCSV()", "sub light") +
-      '<input id="file" type="file" accept=".csv,text/csv"><div id="preview"></div><p class="sub">Names are matched ignoring case and extra spaces. Centre names are unique within each region. Same NGO may appear on multiple rows. Conflicting centre ownership is rejected. Missing rows stay in the notebook.</p><div class="actions">' +
+      '<input id="file" type="file" accept=".csv,text/csv"><div id="preview"></div><div class="actions">' +
       btn("Cancel", "modal.close()") +
       '<button class="rose" id="importBtn" disabled>Import</button></div>',
   );
-  const links = new Map(),
-    visitDates = new Map(),
-    assignments = new Map(),
-    statesByCentre = new Map(),
-    statesByOrg = new Map();
-  let f = $("file"),
+  const f = $("file"),
     p = $("preview"),
     button = $("importBtn"),
-    version = 0;
+    b = D();
+  let version = 0,
+    plan;
   f.onchange = async () => {
-    let current = ++version;
+    const n = ++version;
     button.disabled = true;
     p.textContent = "";
-    let file = f.files[0];
-    if (!file) return;
+    plan = null;
+    if (!f.files[0]) return;
     try {
-      let data = readCSV(await file.text());
-      if (current !== version) return;
-      let headers = (data[0] || []).map((x) => norm(x).replace(/[^a-z]/g, "")),
-        a = 1,
-        b = 0;
-      let pm = -1,
-        st = -1,
-        vi = -1,
-        viDate = -1,
-        mi = -1;
-      links.clear();
-      visitDates.clear();
-      const pos = (keys) => headers.findIndex((x) => keys.includes(x));
-      const ai = pos(["ngo", "ngoname", "organisation", "organization"]),
-        bi = pos(["centre", "centrename", "center", "centername"]);
-      if (ai >= 0 && bi >= 0) {
-        a = ai;
-        b = bi;
-        pm = pos(["pm", "pmname", "portfoliomanager"]);
-        st = pos(["state"]);
-        vi = pos(["vendor"]);
-        mi = pos(["mealmodel", "model"]);
-        viDate = pos(["lastvisited", "visitdate"]);
-        data.shift();
-      } else if (headers.length >= 3) {
-        pm = 2;
-        if (headers.length >= 4) st = 3;
-        if (headers.length >= 5) vi = 4;
-        if (headers.length >= 6) mi = 5;
-        if (headers.length === 7) viDate = 6;
-      }
-      if (
-        headers.length !==
-        2 +
-          (pm >= 0 ? 1 : 0) +
-          (st >= 0 ? 1 : 0) +
-          (vi >= 0 ? 1 : 0) +
-          (mi >= 0 ? 1 : 0) +
-          (viDate >= 0 ? 1 : 0)
+      const data = readCSV(await f.files[0].text());
+      if (n !== version) return;
+      if (!data.length) throw Error("Empty CSV");
+      const headers = data[0].map((x) => norm(x).replace(/[^a-z]/g, "")),
+        pos = (...keys) => headers.findIndex((x) => keys.includes(x));
+      let cols = [
+        pos("centre", "centrename", "center", "centername"),
+        pos("ngo", "ngoname", "organisation", "organization"),
+        pos("pm", "pmname", "portfoliomanager"),
+        pos("state", "stateut", "centrestate"),
+        pos("vendor", "vendormapped"),
+        pos("mealmodel", "model"),
+        pos("lastvisited", "visitdate"),
+      ];
+      const named = cols[0] >= 0 && cols[1] >= 0;
+      if (named) data.shift();
+      else if (
+        cols.some((x) => x >= 0) ||
+        headers.length < 2 ||
+        headers.length > 7
       )
-        throw Error(
-          "Use Centre name, NGO name, optional PM name, State, Vendor, Meal model and Last visited.",
-        );
-      assignments.clear();
-      statesByCentre.clear();
-      statesByOrg.clear();
-      const owner = new Map(
-        D().centres.map((c) => [norm(c.name), norm(c.ngo)]),
-      );
-      let seen = new Set(D().centres.map((x) => identity(x.ngo, x.name))),
-        orgNames = new Set(D().orgs.map((o) => norm(o.ngo))),
-        skip = 0,
-        other = 0,
-        known = 0;
-      csvRows = [];
-      for (let row of data) {
-        let ngo = row[a],
-          name = row[b];
-        if (!ngo || row.length !== headers.length) {
-          skip++;
-          continue;
+        throw Error("Use Centre name and NGO name as headers.");
+      else cols = cols.map((_, i) => i);
+      if (!data.length) throw Error("No rows found.");
+      const copy = structuredClone(b),
+        orgs = new Map(copy.orgs.map((o) => [norm(o.ngo), o])),
+        centres = new Map(copy.centres.map((c) => [norm(c.name), c])),
+        groups = new Map(),
+        touched = new Set(),
+        affected = new Set();
+      let repeats = 0,
+        total = 0,
+        existing = 0;
+      for (const [j, row] of data.entries()) {
+        const [name, ngo, pm, state, vendor, model, date] = cols.map(
+            (i) => row[i] || "",
+          ),
+          line = "Row " + (j + (named ? 2 : 1)) + " · ";
+        if (!ngo || row.length !== headers.length)
+          throw Error(line + "Check NGO name and column count.");
+        const key = norm(ngo),
+          ck = norm(name);
+        if (!orgs.has(key)) {
+          const o = { id: uid(), ngo, history: [] };
+          orgs.set(key, o);
+          copy.orgs.push(o);
         }
-        for (const [key, idx] of [
-          ["vendor", vi],
-          ["model", mi],
-        ])
-          if (row[idx]) {
-            const m = links.get(norm(ngo)) || {},
-              value =
-                key === "model"
-                  ? models.find((n) => norm(n) === norm(row[idx]))
-                  : row[idx];
-            if (!value)
-              throw Error("Choose Raw material or Cooked meal for " + ngo);
-            if (m[key] && norm(m[key]) !== norm(value))
-              throw Error("Conflicting " + key + " for " + ngo);
-            m[key] = value;
-            links.set(norm(ngo), m);
-          }
-        if (row[viDate]) {
-          const date = row[viDate];
+        const o = orgs.get(key);
+        touched.add(o);
+        if (date) {
           if (
             !/^\d{4}-\d\d-\d\d$/.test(date) ||
             !Number.isFinite(Date.parse(date)) ||
             addDays(date, 0) !== date ||
             date > istToday()
           )
-            throw Error(
-              "Check the last visit date for " +
-                ngo +
-                ". Use YYYY-MM-DD, today or earlier.",
-            );
-          const k = norm(ngo);
-          if (!visitDates.has(k)) visitDates.set(k, new Set());
-          visitDates.get(k).add(date);
+            throw Error(line + "Use YYYY-MM-DD, today or earlier.");
+          if (!o.visits?.some((t) => t.date === date))
+            (o.visits ??= []).push({
+              id: uid(),
+              date,
+              by: "Imported",
+              centre: "",
+              note: "",
+              status: "None",
+              acted: "",
+              closedBy: "",
+              outcome: "",
+            });
         }
-        if (row[pm]) {
-          const key = norm(ngo);
-          if (
-            assignments.has(key) &&
-            norm(assignments.get(key)) !== norm(row[pm])
-          )
-            throw Error("Multiple PMs for " + ngo);
-          assignments.set(key, row[pm]);
-        }
-        if (
-          name &&
-          owner.has(norm(name)) &&
-          owner.get(norm(name)) !== norm(ngo)
-        )
-          throw Error("Centre already belongs to another NGO: " + name);
-        if (name) owner.set(norm(name), norm(ngo));
-        if (row[st]) {
-          const map = name ? statesByCentre : statesByOrg;
-          const key = norm(name || ngo),
-            value = canonicalState(row[st]);
-          if (map.has(key) && norm(map.get(key)) !== norm(value))
-            throw Error("Conflicting state for " + (name || ngo));
-          map.set(key, value);
-        }
-        let k = identity(ngo, name);
-        if (!name ? orgNames.has(norm(ngo)) : seen.has(k)) {
-          known++;
+        const meal = model ? models.find((x) => norm(x) === norm(model)) : "";
+        if (model && !meal)
+          throw Error(line + "Choose Raw material, Cooked meal or Subgrant.");
+        const m = {
+          pm,
+          state: state ? canonicalState(state) : "",
+          vendor,
+          model: meal,
+        };
+        if (!name) {
+          for (const k of mapKeys54)
+            if (m[k]) {
+              o[k] = m[k];
+              if (k !== "state")
+                for (const c of copy.centres.filter(
+                  (c) => norm(c.ngo) === key && c.mappings,
+                ))
+                  set54(
+                    c,
+                    c.mappings.map((row) => ({ ...row, [k]: m[k] })),
+                  );
+            }
           continue;
         }
-        seen.add(k);
-        orgNames.add(norm(ngo));
-        csvRows.push({ id: uid(), ngo, name, history: [] });
+        let c = centres.get(ck);
+        if (c && norm(c.ngo) !== key)
+          throw Error(line + "Centre already belongs to another NGO: " + name);
+        if (!c) {
+          c = { id: uid(), ngo: o.ngo, name, history: [] };
+          copy.centres.push(c);
+          centres.set(ck, c);
+        } else if (!groups.has(c)) existing++;
+        if (!groups.has(c)) groups.set(c, { o, rows: [] });
+        groups.get(c).rows.push(m);
+        affected.add(o);
       }
+      for (const [c, { o, rows }] of groups) {
+        const before = links54(c, o),
+          out = [];
+        if (rows.every((m) => mapKeys54.every((k) => !m[k]))) {
+          total += before.length;
+          repeats += rows.length - 1;
+          continue;
+        }
+        for (const m of rows) {
+          const matches = before.filter((a) =>
+            mapKeys54.every((k) => !m[k] || norm(m[k]) === norm(a[k])),
+          );
+          const bases = matches.length
+            ? matches
+            : before.length === 1
+              ? before
+              : [{}];
+          for (const base of bases)
+            out.push(
+              Object.fromEntries(
+                mapKeys54.map((k) => [k, m[k] || base[k] || ""]),
+              ),
+            );
+        }
+        if (before.length > 1 && rows.length === 1) out.push(...before);
+        set54(c, out);
+        repeats += Math.max(0, rows.length - c.mappings.length);
+        total += c.mappings.length;
+      }
+      for (const o of affected) update54(o, copy);
+      plan = copy;
       p.innerHTML =
         "<p>" +
-        csvRows.length +
-        " new · " +
-        known +
-        " duplicate or existing · " +
-        skip +
-        " invalid</p>" +
-        csvRows
-          .slice(0, 4)
+        touched.size +
+        " NGOs · " +
+        groups.size +
+        " centres · " +
+        total +
+        " assignments</p><small>" +
+        existing +
+        " existing centres · " +
+        repeats +
+        " repeated rows · 0 invalid</small>" +
+        (existing
+          ? "<p>Existing centres will use the supplied assignments. Notes and visits stay in place.</p>"
+          : "") +
+        [...groups.keys()]
+          .slice(0, 3)
           .map(
-            (x) =>
+            (c) =>
               '<div class="quiet">' +
-              esc(x.name) +
+              esc(c.name) +
               " — " +
-              esc(x.ngo) +
+              esc(c.ngo) +
               "</div>",
           )
           .join("");
-      p.insertAdjacentHTML(
-        "beforeend",
-        "<p>" +
-          assignments.size +
-          " PM assignments · " +
-          visitDates.size +
-          " NGOs with visit dates</p>",
-      );
-      button.disabled =
-        !csvRows.length &&
-        !assignments.size &&
-        !statesByCentre.size &&
-        !statesByOrg.size &&
-        !links.size &&
-        !visitDates.size;
-    } catch (e) {
-      p.textContent = e.message;
+      button.disabled = false;
+    } catch (err) {
+      p.textContent = err.message;
     }
   };
   button.onclick = () => {
-    let old = D().centres;
-    D().centres = old.concat(csvRows.filter((x) => x.name));
-    for (const x of csvRows)
-      if (!x.name) D().orgs.push({ id: x.id, ngo: x.ngo, history: [] });
-    syncOrgs();
-    for (const o of D().orgs)
-      if (assignments.has(norm(o.ngo))) o.pm = assignments.get(norm(o.ngo));
-    for (const o of D().orgs) {
-      Object.assign(o, links.get(norm(o.ngo)) || {});
-      for (const date of visitDates.get(norm(o.ngo)) || [])
-        if (!o.visits?.some((t) => t.date === date))
-          (o.visits ??= []).push({
-            id: uid(),
-            date,
-            by: "Imported",
-            centre: "",
-            note: "",
-            status: "None",
-            acted: "",
-            closedBy: "",
-            outcome: "",
-          });
-    }
-    for (const c of D().centres)
-      if (statesByCentre.has(norm(c.name)))
-        c.state = statesByCentre.get(norm(c.name));
-    for (const o of D().orgs)
-      if (statesByOrg.has(norm(o.ngo))) o.state = statesByOrg.get(norm(o.ngo));
-    notify(
-      csvRows.length + " new rows · " + assignments.size + " PM assignments",
-    );
-    csvRows = [];
+    if (!plan || D() !== b) return;
+    button.disabled = true;
+    Object.assign(b, plan);
     modal.close();
     go(r, 1);
+    notify("Directory imported");
   };
 }
 function searchAll(scope = false) {
@@ -5557,6 +5840,7 @@ function searchAll(scope = false) {
               [
                 c.founder?.name,
                 c.founder?.text,
+                ...(c.mappings || []).map(desc54),
                 ...c.history.map((h) => h.text),
               ].join(" "),
             ])),
@@ -6001,7 +6285,7 @@ function usePrompt(j) {
 function visitState(i, o, t) {
   if (t.state) return t.state;
   const centres = db[i].centres.filter((c) => norm(c.ngo) === norm(o.ngo));
-  const states = unique([o.state, ...centres.map((c) => c.state)]);
+  const states = unique([o.state, ...values54(group54(o, db[i]), "state")]);
   return (
     centres.find((c) => c.name === t.centre)?.state ||
     (states.length === 1 ? states[0] : "")
@@ -6358,7 +6642,7 @@ function routeWork(b, c, h, remove = false) {
       k === "feedback"
         ? {
             ...base,
-            vendor: o.vendor || "Unassigned",
+            vendor: feedbackVendor54(o, b, centre, text),
             feedback: text,
             date,
             status:
@@ -6497,6 +6781,7 @@ function analysisFiles(snap) {
         row(group === "orgs" ? "ngos" : "centres", {
           region,
           ...rest,
+          mappings: undefined,
           head: founder?.name,
           context: founder?.text,
         });
@@ -6506,6 +6791,12 @@ function analysisFiles(snap) {
           ngo: rec.ngo,
           centreName: rec.name,
         };
+        if (group === "centres")
+          for (const m of links54(
+            rec,
+            b.orgs.find((o) => norm(o.ngo) === norm(rec.ngo)),
+          ))
+            row("centre_assignments", { ...base, ...m });
         for (const entry of history)
           row("directory_notes", {
             ...base,
@@ -7050,7 +7341,16 @@ function story52(id) {
   pop(
     o.ngo,
     '<div class="story52"><small>' +
-      esc([o.pm, o.state, o.vendor].filter(Boolean).join(" · ")) +
+      esc(
+        [
+          joined54(o, "pm"),
+          orgStates(o).join(", "),
+          joined54(o, "vendor"),
+          joined54(o, "model"),
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      ) +
       '</small><div class="storyActions">' +
       btn("Context & notes", "historyOf('" + id + "')", "rose") +
       btn("Visit", "visitForm(" + r + ",'" + id + "')", "light") +
@@ -7063,7 +7363,13 @@ function story52(id) {
           (kids.length > 1 ? "s" : "") +
           "</summary>" +
           kids
-            .map((c) => btn(esc(c.name), "historyOf('" + c.id + "')", "branch"))
+            .map((c) =>
+              btn(
+                esc(c.name) + summary54(c, o),
+                "historyOf('" + c.id + "')",
+                "branch",
+              ),
+            )
             .join("") +
           "</details>"
         : "") +

@@ -179,6 +179,24 @@ function valid(data, priv) {
               (c) =>
                 record(c) &&
                 str(c.ngo) &&
+                (c.mappings === undefined ||
+                  (!j &&
+                    Array.isArray(c.mappings) &&
+                    c.mappings.length > 0 &&
+                    c.mappings.every(
+                      (m) =>
+                        ["state", "vendor", "model", "pm"].every((k) =>
+                          str(m[k]),
+                        ) &&
+                        [
+                          "",
+                          "Subgrant",
+                          "Raw material",
+                          "Cooked meal",
+                        ].includes(m.model),
+                    ))) &&
+                (c.hiddenPairs === undefined ||
+                  (Array.isArray(c.hiddenPairs) && c.hiddenPairs.every(str))) &&
                 [
                   "vendor",
                   "model",
@@ -1194,6 +1212,9 @@ function evidence(data, region, q, mode) {
         c.ngo,
         c.name,
         c.state,
+        ...(c.mappings || []).map((m) =>
+          [m.pm, m.state, m.vendor, m.model].filter(Boolean).join(" · "),
+        ),
         ...c.history.map((h) => h.text),
       ]);
     for (const n of b.notes)

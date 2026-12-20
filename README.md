@@ -1,5 +1,14 @@
 # DFP South and West
 
+## 5.4 · Centre assignments and Subgrant
+
+Replace the existing 5.3 project files at the repository root, including api/ and lib/. Retain your current environment variables and database. No SQL or database reset is required. The deployment ZIP contains application code only. Keep your regional data CSVs out of GitHub.
+
+After deployment, open the region, then NGOs, More on mobile, Import CSV. Check the preview before importing. Each row describes a centre assignment. One NGO can have several centres, and each centre can have several combinations of PM, state, vendor and meal model. Supported models are Raw material, Cooked meal and Subgrant. Leave unknown dates blank. Dates use YYYY-MM-DD. Centre names are matched within the region ignoring capitalisation and repeated spaces. A centre assigned to a different NGO is flagged for review.
+
+Include all current combinations for a centre in the same file. Repeated identical rows collapse to one combination. For a single existing assignment, supplied values update it. For multiple existing combinations a single incoming row retains the other combinations. A batch of multiple rows for a centre supplies its replacement set. Use Edit centre to remove individual assignments. Missing centres are retained. Existing notes and visit records stay attached.
+
+Tap the NGO name to see each centre and assignment. Choose a centre, Edit centre, then Another assignment to add one manually. Directory filters match values on the same assignment. Cost IDs stay at NGO level. Supply groups each vendor and meal model under the NGO with the relevant centres. The full directory export has one row per assignment. The analysis archive includes centre_assignments.csv.
 ## 5.3 · Context and notes
 
 Tap Context or Notes in the NGO directory to open both together. Context holds the background. New note starts empty each time and adds a dated entry. Either field can be saved independently. Edit NGO also has a small optional note field. The NGO name opens history with shortcuts to Context & notes and Visit. The existing Notes shortcut still opens General notes.
