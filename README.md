@@ -8,19 +8,51 @@
 4. Redeploy to Production and open the main project address. Retire older deployments connected to the same store. Old code can overwrite newer contact data. If Vercel itself prompts for sign-in, check project Deployment Protection separately.
 5. Open the production domain in a private window. Test South, West and Combined before sharing. Close older tabs and avoid using older deployments with this store.
 
+## 4.3 · Daily use
+
+- On a phone, tap Log and write one sentence or use Voice. Leave the NGO blank to save to regional Notes, or choose an NGO to file the note there. On desktop use Quick log on Priorities.
+- Use Log visit for a field visit. Choose a centre if helpful. The date defaults to today. A note and follow-up are optional. Tap Last visited to edit the entry or record what changed. Tap the visit count to see this quarter’s visits, earlier visits, open follow-ups and NGOs still to visit.
+- The directory CSV accepts an optional Last visited column in YYYY-MM-DD format. Repeat the same date across centres to import one NGO visit. Imported dates carry no visitor attribution. The full export includes visit history and contact details.
+- From Supply → Vendor feedback, choose an NGO only if the feedback concerns that partner. Vendor-wide feedback stays under the vendor.
+- Open Story on mobile or Our story on desktop. Filter by area or search for an NGO. Tap the related updates link for the sequence from earliest to latest. Combined shows both regions. The regional feed only shows its own updates.
+- The story uses shared saves. It includes short excerpts from notes, visits, completed priorities, schools, vendor feedback, communications and operational milestones. Entries show the saved date unless an activity date is available. It uses recent edit history on first use and keeps up to 1,500 highlights or 640 KB across regions. Original records remain the source of truth. Keep confidential information out of shared text.
+- The feed and visit progress use no AI credit. The optional Claude recap can include recent shared story highlights. Private People and Personal entries and dedicated contact fields stay out of the story.
+
+## Notes and Operations
+
+On the phone, tap What happened today? or the bottom Log button. Choose the NGO to link the entry. The note icon on an NGO card preselects it. Tap Add priority when something needs a deadline.
+
+The team view shows visits, closed follow-ups and priorities completed in the last seven days. The visit bar shows unique NGOs visited this quarter. Names on entries show who recorded them. There are no scores or rankings.
+
+New or edited NGO notes, centre notes, visit notes and NGO-linked quick logs can appear in several Operations views. The small buttons below the text show which sections will receive the update. Tap one to exclude it before saving. This uses local text rules for common English and some Hinglish terms. It can miss unfamiliar phrasing or misread the context. Existing notes are left alone until edited.
+
+- Pending addendums, MOUs and similar terms go to Compliance.
+- Cost ID and PO mentions are attached to the NGO’s existing Purchase orders row. Only explicit changes in Operations affect the raised checkbox and due month.
+- Supplier and PO issues go to Vendor feedback. Rebidding requests go to Rebidding. Review the generated text and status in Operations.
+- Editing or removing a source note updates or removes its generated entries. Entries edited directly in Operations become independent so manual work is preserved. The source note stays in the NGO record. Removing a generated entry in Operations leaves the original note intact. Edit the note and deselect the linked topic to prevent it returning on subsequent edits.
+- The matching and shared activity view use no additional Claude calls.
+
+## Analysis download
+
+Open Combined → Priorities → Download all data. Re-enter the Combined password. The browser creates an unencrypted ZIP with UTF-8 CSV tables for populated categories and workspace.json containing both regional workspaces, dedicated contact details, story highlights and retained edit history. The first region is South and the second is West. Check the private data option to include People and Personal plus their retained edit history in JSON. Do not share this ZIP publicly. The download excludes credentials, infrastructure logs, AI caches and device-local drafts. It is an analysis export with separate reads for history and private data, so changes made concurrently may appear at slightly different times. It is not an import template.
+
 ## Profiles and permissions
 
-- South includes Tanishq and Ovia. West includes Kamran and Ramling. The directory, operations and DFP 2.0 are shared within each region. The Mine and team buttons change whose priorities you see.
+- South includes Tanishq and Oviya. West includes Kamran and Ramling. The directory, operations and DFP 2.0 are shared within each region. The Mine and team buttons change whose priorities you see.
 - Combined uses DFP_PASSWORD. It includes both regions, People, Personal, goal editing and assignments. Use Personal → Assignments to assign across regions. Only the resulting priority is shared. Private feedback and personal to-dos stay in private storage.
-- By default anyone can choose any PM. For identity checks, set a different private value for each of DFP_PIN_TANISHQ, DFP_PIN_OVIA, DFP_PIN_KAMRAN and DFP_PIN_RAMLING in Vercel and redeploy. Unset profiles stay open. All profiles can ask about both regions’ shared information in Ask DFP.
-- A session lasts up to 12 hours in the current tab. Select the profile in the top right to sign out or switch. Always sign out of Combined before handing over a device.
+- By default anyone can choose any PM. For identity checks, set a different private value for each of DFP_PIN_TANISHQ, DFP_PIN_OVIYA, DFP_PIN_KAMRAN and DFP_PIN_RAMLING in Vercel and redeploy. Unset profiles stay open. All profiles can ask about both regions’ shared information in Ask DFP.
+- The browser remembers the last workspace and PM. An unprotected PM profile reopens automatically. PIN-protected profiles and Combined stay preselected but require credentials after the tab session ends. A session lasts up to 12 hours. Existing DFP_PIN_OVIA works as a fallback for DFP_PIN_OVIYA. Select the profile in the top right to sign out or switch. Always sign out of Combined before handing over a device.
 - PMs can add and edit their own priorities. They can mark assigned priorities complete but cannot reassign them, change management deadlines, edit a teammate’s work or set a goal. Dates use India time. Earlier general notes are available under Priorities → Notes in either region. Old query records stay in storage. The queries tab was removed.
 
-## Monday check-in
+## Recap and quick entry
 
-The weekly view rolls forward on Monday in India. Last week shows priorities marked complete from Monday through Sunday. This week includes new completions, outstanding work due by Sunday and undated priorities. Save image downloads the selected view as a PNG. Nothing is sent automatically.
+Priorities opens with a short Claude recap when there is activity. Each default view gets a fresh recap on the first visit after three India calendar days. It looks at the previous three complete days, today and upcoming priorities. There is no scheduled job or outgoing message. Six writing styles rotate by week. An open item can appear in red. Save image exports a PNG.
 
-Summarise with Claude adds a conversational check-in using the selected priorities. Regional summaries can include dated shared notes, visits, events, compliance and vendor feedback. PM summaries use the selected PM’s priorities. Claude uses the same shared spending limits as Ask DFP. The server reuses matching summaries while they remain in the cache. Review the text before sharing.
+The browser remembers which recap each profile has seen. Replay recap opens the saved version. Switching to a team or another PM gives a View recap option. The server reuses each audience’s recap across devices for three days even if the records change. The regular shared AI limits apply. If Claude or credits are unavailable, Priorities still works. A PM recap uses priorities, field visits, the region goal and recent shared highlights for that PM. A team recap can also include shared notes, visits, events, compliance and vendor feedback.
+
+Start typing in Priorities. Draft text survives navigation within the tab. Enter adds on desktop and Shift+Enter inserts a line break. On phones, tap Add. In edit forms, Ctrl+Enter or Command+Enter saves.
+
+In Operations, select several NGOs when adding a Cost ID update, vendor mapping, rebidding request, compliance follow-up, event or communication. Search by name, state or PM. Select matches keeps earlier selections. Use the typed name option for a standalone NGO. For Cost IDs, Keep current preserves each tick and a blank month preserves each due month. To start a new cycle in bulk, choose No and the new month. Directly changing a single row’s month still resets its tick. On phones, More contains file and delete actions.
 
 ## Using the directory
 
@@ -41,7 +73,7 @@ Summarise with Claude adds a conversational check-in using the selected prioriti
 
 Add ANTHROPIC_API_KEY to Production on Vercel and redeploy. No key belongs in GitHub. The rest of the app works without Claude. Check that your Anthropic account has access to claude-haiku-5-5. Keep automatic credit reload off if you want to use only prepaid funds.
 
-Any signed-in profile can query both regions. No background Claude runs. Each question sends selected shared excerpts, calculated totals and optionally the preceding exchange to Anthropic. Private People and Personal data and the dedicated head contact fields are excluded. Pattern filtering is imperfect. Keep sensitive details out of shared text and questions. Dashboard calculates totals without calling Claude. It shows regional totals, outstanding items and visits. Question-specific tables and analysis are model-generated. Check sources before acting on a result. Up to 14 excerpts in Quick or 45 in Analysis are selected by keyword relevance, so a summary may omit records.
+Any signed-in profile can query both regions. Recaps use Claude when Priorities opens and a recap is due. Each question sends selected shared excerpts, calculated totals and optionally the preceding exchange to Anthropic. Private People and Personal data and the dedicated head contact fields are excluded. Pattern filtering is imperfect. Keep sensitive details out of shared text and questions. Dashboard calculates totals without calling Claude. It shows regional totals, outstanding items and visits. Question-specific tables and analysis are model-generated. Check sources before acting on a result. Up to 14 excerpts in Quick or 45 in Analysis are selected by keyword relevance, so a summary may omit records.
 
 The private Blob ledger at dfp/v1/ai-usage.json stores recent cached answers, rate counters and spend. Keep this file across deployments. Identical questions with the same mode, region and data version can reuse the last 25 cached responses within the IST day. Cached answers do not consume Claude credits. Browser identifiers are approximate. Limits are 3 paid requests per minute and 20 per browser per IST day. Shared caps are USD 0.15 per IST day and USD 4.65 over the current and previous 30 IST dates. Reservations include 30,000 input tokens and the mode output ceiling. The app prices normal short prompts at USD 0.10 per million input and USD 0.50 per million output tokens. Verify pricing before changing models. Requests with uncertain billing retain the reservation. This meter excludes other apps and provider charges outside standard token pricing.
 
