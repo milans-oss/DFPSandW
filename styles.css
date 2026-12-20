@@ -2251,7 +2251,7 @@ body {
   display: none;
 }
 #welcome button,
-#capture button,
+#capture > button,
 .focus button.rose {
   background: linear-gradient(#ed5564, #d33049);
   color: white;
@@ -4021,4 +4021,585 @@ summary {
   #modal.field46 #edit .visitToggle {
     gap: 6px;
   }
+}
+
+/* 5.1 · Optional IST deadlines. Keep the phone composer compact. */
+.priorityDeadlineFields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: end;
+}
+.priorityDeadlineFields label {
+  min-width: 0;
+  display: block;
+  font-size: 12px;
+  color: #716972;
+  margin: 0;
+}
+.priorityDeadlineFields input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  margin-top: 4px;
+  min-height: 40px;
+  font-size: 14px;
+}
+#edit .priorityDeadlineFields {
+  margin: 12px 0;
+}
+#capture {
+  align-items: end;
+  gap: 9px;
+  padding: 10px 10px 10px 13px;
+}
+#capture textarea {
+  align-self: center;
+  min-width: 0;
+}
+#capture .priorityDeadlineFields {
+  flex: 0 1 270px;
+  min-width: 0;
+}
+#capture .priorityDeadlineFields input {
+  padding: 7px 5px;
+}
+#capture > button {
+  min-height: 40px;
+  flex-shrink: 0;
+}
+.priorityWhen {
+  display: flex;
+  flex-direction: column;
+  align-items: end;
+  line-height: 1.35;
+  gap: 3px;
+  flex: 0 0 auto;
+  text-align: right;
+}
+.priorityWhen strong {
+  font-weight: 600;
+  color: #424047;
+  font-size: 12px;
+}
+.priorityWhen.missed strong {
+  color: #a72f47;
+}
+.attention51 {
+  margin: 10px 0 12px;
+  border: 1px solid #eed4d9;
+  border-radius: 14px;
+  background: #fff6f6;
+  padding: 12px 13px 2px;
+}
+.attention51 .attentionHead51 {
+  margin: 0;
+  padding: 0 2px 8px;
+}
+.attention51 h3 {
+  margin: 0;
+  font-size: 15px;
+  color: #ab2d44;
+  font-weight: 600;
+}
+.attention51 h3 span {
+  font-weight: 500;
+  margin-left: 4px;
+  font-size: 12px;
+}
+.attention51 p {
+  font-size: 12px;
+  color: #81636a;
+  margin: 4px 0 0;
+}
+.attention51 .priorityLine {
+  border-color: #efdee1;
+  padding: 12px 1px;
+}
+.attention51 .priorityLine:last-child {
+  border-bottom: 0;
+}
+@media (max-width: 760px) {
+  #capture {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    padding: 10px;
+  }
+  #capture textarea {
+    grid-column: 1/-1;
+    width: 100%;
+  }
+  #capture .priorityDeadlineFields {
+    grid-column: 1/-1;
+    width: 100%;
+  }
+  #capture .priorityDeadlineFields input {
+    max-width: none;
+    min-height: 44px;
+  }
+  #capture > button {
+    grid-column: 1/-1;
+    min-height: 44px;
+    width: 100%;
+  }
+  .attention51 {
+    padding: 10px 9px 2px;
+  }
+  .attention51 .priorityLine {
+    gap: 8px;
+  }
+}
+
+#capture .priorityDeadlineFields input {
+  background: #faf8fa;
+  border: 1px solid #eae5e9;
+  border-radius: 8px;
+}
+#capture .priorityDeadlineFields input:focus-visible {
+  outline: 2px solid #e99aa9;
+  outline-offset: 1px;
+}
+
+/* 5.2 · Quick log & mobile interactions */
+#chips52,
+.short52,
+.storyActions,
+.recent52 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 10px 0;
+}
+#chips52:empty,
+.meta52:empty {
+  display: none;
+}
+#chips52 .chip52,
+.recent52 button,
+.short52 button {
+  display: inline-flex;
+  align-items: center;
+  position: relative;
+  max-width: 100%;
+  min-height: 34px;
+  padding: 6px 11px;
+  border: 1px solid #e9e4e6;
+  color: #625963;
+  border-radius: 18px;
+  font-size: 13px;
+  line-height: 1.3;
+  background: white;
+  margin: 0;
+  cursor: pointer;
+}
+#chips52 .chip52 span,
+.recent52 button {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#chips52 .chip52 select {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+#chips52 .chip52:focus-within {
+  outline: 2px solid #db3655;
+}
+#chips52 .filled52,
+#chips52 [aria-pressed="true"],
+.short52 .selected52 {
+  color: #aa263e;
+  background: #fff1f3;
+  border-color: #f3c7cf;
+}
+#chips52 [aria-pressed="false"] {
+  text-decoration: line-through;
+}
+#capture .short52 {
+  margin: 0;
+  grid-column: 1/-1;
+}
+#capture .short52 button {
+  min-height: 32px;
+  padding: 5px 10px;
+}
+@media (min-width: 761px) {
+  #capture {
+    display: grid;
+    grid-template-columns: minmax(125px, 1fr) minmax(230px, 285px) auto;
+  }
+  #capture textarea {
+    grid-column: 1;
+    grid-row: 1;
+    width: 100%;
+  }
+  #capture .short52 {
+    grid-row: 2;
+  }
+}
+.recent52 {
+  flex-wrap: nowrap;
+  overflow: auto;
+  padding: 3px 0;
+  scrollbar-width: none;
+}
+.recent52 small {
+  color: #867982;
+}
+.recent52 button {
+  display: block;
+  flex-shrink: 0;
+  max-width: 180px;
+}
+.story52 article {
+  border-left: 2px solid #f4d7dd;
+  padding: 0 0 15px 15px;
+  position: relative;
+}
+.story52 article:before {
+  content: "";
+  position: absolute;
+  left: -5px;
+  top: 5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #dc4058;
+  box-shadow: 0 0 0 3px white;
+}
+.story52 article p {
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+}
+.story52 h3 {
+  font-size: 17px;
+  margin: 20px 0 14px;
+}
+.story52 .branch {
+  display: block;
+  white-space: normal;
+  text-align: left;
+  padding: 7px 0;
+}
+.story52 small,
+.meta52 {
+  display: block;
+  color: #856570;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.snap52 {
+  display: block;
+  max-width: 100%;
+  max-height: 240px;
+  border-radius: 12px;
+  margin: 9px 0;
+  object-fit: contain;
+}
+#photo52 .snap52 {
+  max-height: 85px;
+}
+#photo52 button,
+.edit52 {
+  color: #9a3249;
+  font-size: 13px;
+  padding: 5px 0;
+}
+#photo52 input[hidden] {
+  display: none;
+}
+.compose52 {
+  position: sticky;
+  bottom: 0;
+  padding: 5px 0;
+  background: white;
+  z-index: 3;
+}
+#noteStatus {
+  color: #267151;
+}
+#chatNote .bubble46 p {
+  overflow-wrap: anywhere;
+}
+#modal #chatNote .composer46 textarea {
+  padding: 10px 4px;
+}
+#modal #chatNote .composer46 button {
+  flex: 0 0 38px;
+  width: 38px;
+}
+#modal #chatNote .composer46 {
+  gap: 2px;
+}
+#modal #chatNote #camera52 {
+  color: #9b485f;
+}
+.tick52,
+.flash52,
+#pull52 {
+  position: fixed;
+  z-index: 200;
+  pointer-events: none;
+  background: white;
+  box-shadow: 0 4px 16px #3220321c;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+.tick52 {
+  color: #16845f;
+  width: 27px;
+  height: 27px;
+  font-weight: 600;
+  animation: tick52 1.15s both;
+}
+.flash52 {
+  right: 20px;
+  bottom: 110px;
+  width: 76px;
+  height: 76px;
+  pointer-events: auto;
+}
+.flash52 svg,
+#pull52 img {
+  width: 80%;
+  height: 80%;
+  margin: 0;
+  stroke: none;
+}
+#pull52 {
+  top: -64px;
+  left: calc(50% - 26px);
+  width: 52px;
+  height: 52px;
+  transition: translate 0.18s ease;
+}
+#pull52.ready52 {
+  box-shadow: 0 0 0 3px #ea8299;
+}
+#pull52.busy52 img {
+  animation: pulse52 0.65s infinite alternate;
+}
+.done52 {
+  background: white;
+  border-radius: 12px;
+  animation: done52 0.35s both;
+}
+.done52 svg {
+  background: #19825d;
+  color: white;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  stroke-dasharray: 30;
+  animation: draw52 0.18s both;
+}
+@keyframes draw52 {
+  from {
+    stroke-dashoffset: 30;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes done52 {
+  45% {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateX(42px);
+  }
+}
+@keyframes pulse52 {
+  to {
+    scale: 0.8;
+    opacity: 0.45;
+    rotate: 8deg;
+  }
+}
+@keyframes tick52 {
+  from {
+    opacity: 0;
+    scale: 0.75;
+  }
+  20%,
+  70% {
+    opacity: 1;
+    scale: 1;
+  }
+  to {
+    opacity: 0;
+    translate: 0 -8px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  button {
+    transition:
+      scale 0.1s ease,
+      box-shadow 0.2s,
+      background-color 0.2s;
+  }
+  button:active {
+    scale: 0.97;
+  }
+  .rosterNew [data-org52],
+  .bubble46,
+  .attention51,
+  .recent52 button {
+    transition:
+      box-shadow 0.2s,
+      translate 0.2s;
+  }
+  .rosterNew [data-org52]:active,
+  .bubble46:active,
+  .recent52 button:active {
+    box-shadow: 0 4px 14px #47203515;
+    translate: 0 -1px;
+  }
+}
+@media (max-width: 760px) {
+  html {
+    overscroll-behavior-y: contain;
+  }
+  #modal > .line:first-child {
+    touch-action: none;
+    position: relative;
+    padding-top: 13px;
+    cursor: grab;
+  }
+  #modal > .line:first-child:before {
+    content: "";
+    width: 42px;
+    height: 4px;
+    background: #dcd6d9;
+    position: absolute;
+    top: -5px;
+    left: calc(50% - 21px);
+    border-radius: 8px;
+  }
+  #modal[open]:not(.field46),
+  body.keyboard52 #modal[open] {
+    max-height: calc(var(--vh52, 100dvh) - 12px);
+    bottom: var(--lift52, 0px);
+  }
+  #modal #edit > .actions {
+    position: sticky;
+    bottom: -1px;
+    background: white;
+    padding: 8px 0;
+    z-index: 5;
+  }
+  #modal:has(#chatNote) {
+    padding-bottom: 8px;
+  }
+  #chatLines {
+    max-height: min(36dvh, calc(var(--vh52, 100dvh) * 0.35));
+  }
+  .keyboard52 #chatLines {
+    max-height: 65px;
+  }
+  .keyboard52 #quickDock {
+    display: none;
+  }
+  #capture .short52 {
+    grid-row: 2;
+  }
+  #capture .short52 button {
+    font-size: 12px;
+    min-height: 36px;
+    padding: 5px 8px;
+  }
+  #capture {
+    scroll-margin: 12px;
+  }
+  #modal #chips52 {
+    max-height: 130px;
+    overflow: auto;
+  }
+  #modal #chatNote .composer46 {
+    margin-top: 6px;
+  }
+}
+
+/* Context and notes */
+.datum.empty53 span {
+  color: #877b80;
+  font-weight: 400;
+  font-size: 14px;
+}
+#modal #record {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+#modal #record label,
+#modal #record textarea,
+#modal #record button {
+  margin: 0;
+}
+#record .noteKind53,
+#record .bar53 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+#record .noteKind53 select {
+  font-size: 14px;
+  width: auto;
+  max-width: 60%;
+  border-radius: 18px;
+  padding: 5px 10px;
+  min-height: 36px;
+  margin: 0;
+}
+#modal #record textarea {
+  margin-top: 5px;
+  min-height: 78px;
+  max-height: 200px;
+  line-height: 1.48;
+  font-size: 16px;
+  resize: vertical;
+}
+#modal #record .write53 textarea {
+  margin: 0;
+}
+#modal #record .bar53 {
+  position: sticky;
+  bottom: 0;
+  background: var(--paper, #fff);
+  padding: 6px 0;
+  z-index: 1;
+}
+#modal #record .bar53 .rose {
+  min-width: 110px;
+}
+#modal .attach53 .photoBtn53 {
+  color: #ab3045;
+  font-size: 14px;
+  background: transparent;
+  padding: 2px 3px;
+  min-height: 34px;
+}
+#modal .attach53 {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#modal #record .routePreview {
+  margin: 0;
+}
+#modal #record .routePreview[hidden] {
+  display: none;
 }

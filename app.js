@@ -252,6 +252,7 @@ async function signOut() {
   await pending;
   if (failure && !confirm("Leave without saving your latest edits?")) return;
   sessionStorage.removeItem("priority-" + viewer);
+  sessionStorage.removeItem("priority-deadline-" + viewer);
   sessionStorage.removeItem("dfp-session");
   localStorage.removeItem("dfp-workspace");
   location.reload();
@@ -285,10 +286,56 @@ function shortDay(s) {
     timeZone: "UTC",
   });
 }
-function addFocus(text, pm, due) {
+// Deadlines are explicitly India time, even if the device is in another zone.
+const clockIST = (at) => new Date(at + 19800000).toISOString().slice(0, 16);
+const validDueTime = (value) => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
+function priorityLate(x, at = Date.now()) {
+  if (x.completed || !x.due) return false;
+  const local = clockIST(at);
+  return (
+    x.due < local.slice(0, 10) ||
+    (x.due === local.slice(0, 10) &&
+      validDueTime(x.dueTime) &&
+      local.slice(11, 16) >= x.dueTime)
+  );
+}
+function priorityTime(value) {
+  if (!validDueTime(value)) return "";
+  const [h, m] = value.split(":").map(Number);
+  return (
+    (h % 12 || 12) +
+    ":" +
+    String(m).padStart(2, "0") +
+    " " +
+    (h < 12 ? "am" : "pm")
+  );
+}
+function priorityDeadlineFields(due, time = "") {
+  return (
+    '<div class="priorityDeadlineFields">' +
+    field("due", "Due date (IST)", due, "date", false) +
+    field("dueTime", "Time (optional)", time, "time", false) +
+    "</div>"
+  );
+}
+function bindDeadline(f) {
+  shortcuts52(f);
+  const sync = () => {
+    f.dueTime.disabled = !f.due.value;
+    if (!f.due.value) f.dueTime.value = "";
+  };
+  f.due.addEventListener("input", sync);
+  f.due.addEventListener("change", sync);
+  sync();
+}
+function addFocus(text, pm, due, dueTime = "") {
   const i = teams.findIndex((t) => t.includes(pm));
   if (i < 0 || !onTeam(i) || (!admin && pm !== viewer) || !text.trim())
     return false;
+  if (dueTime && (!due || !validDueTime(dueTime))) {
+    alert("Choose a valid date and time.");
+    return false;
+  }
   (db[i].priorities ??= []).push({
     id: uid(),
     text: text.trim(),
@@ -296,6 +343,7 @@ function addFocus(text, pm, due) {
     created: istToday(),
     completed: "",
     due,
+    dueTime,
     assigned: admin,
   });
   return true;
@@ -306,6 +354,29 @@ function changeFocus(i, id) {
   const prev =
     document.querySelector(".dayMeter i")?.getBoundingClientRect().width || 0;
   x.completed = x.completed ? "" : istToday();
+  const line = document.querySelector('[data-pid="' + id + '"]');
+  if (x.completed && line && !still()) {
+    const rect = line.getBoundingClientRect(),
+      ghost = line.cloneNode(true);
+    ghost.removeAttribute("data-pid");
+    ghost.inert = true;
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.classList.add("done52");
+    ghost.style.cssText =
+      "position:fixed;pointer-events:none;z-index:20;top:" +
+      rect.top +
+      "px;left:" +
+      rect.left +
+      "px;width:" +
+      rect.width +
+      "px;height:" +
+      rect.height +
+      "px";
+    ghost.querySelector("input").outerHTML =
+      '<svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>';
+    document.body.append(ghost);
+    setTimeout(() => ghost.remove(), 380);
+  }
   render();
   const meter = document.querySelector(".dayMeter i");
   if (meter && !still())
@@ -314,7 +385,6 @@ function changeFocus(i, id) {
       easing: "ease-out",
     });
   if (x.completed) {
-    notify("Completed · " + x.text.slice(0, 55));
     if (!still()) navigator.vibrate?.(10);
   }
   reveal(document.querySelector('[data-pid="' + id + '"]'));
@@ -327,13 +397,18 @@ function focusEdit(i, id) {
     x ? "Edit priority" : "Assign a priority",
     field("text", "Priority", x?.text, "area") +
       (admin ? pick("pm", "For", list, x?.pm || person) : "") +
-      field("due", "Due", x?.due || istToday(), "date", false),
+      priorityDeadlineFields(x ? x.due : istToday(), x?.dueTime || ""),
     (z) => {
       if (!z.text || z.text.length > 1200) {
         alert("Write a priority of up to 1,200 characters.");
         return false;
       }
-      if (!x) return addFocus(z.text, z.pm || viewer, z.due);
+      z.dueTime = z.dueTime || "";
+      if (z.dueTime && (!z.due || !validDueTime(z.dueTime))) {
+        alert("Choose a valid date and time.");
+        return false;
+      }
+      if (!x) return addFocus(z.text, z.pm || viewer, z.due, z.dueTime);
       const pm = z.pm || viewer,
         j = teams.findIndex((t) => t.includes(pm));
       if (j !== i) {
@@ -341,7 +416,7 @@ function focusEdit(i, id) {
         (db[j].priorities ??= []).push(x);
       }
       if (pm !== x.pm) x.assigned = true;
-      Object.assign(x, { pm, text: z.text, due: z.due });
+      Object.assign(x, { pm, text: z.text, due: z.due, dueTime: z.dueTime });
     },
     x
       ? () => {
@@ -349,14 +424,15 @@ function focusEdit(i, id) {
         }
       : null,
   );
+  bindDeadline($("edit").elements);
 }
-function focusLines(list) {
+function focusLines(list, at = Date.now()) {
   return list
     .map((x) => {
       const own = admin || x.pm === viewer,
         canEdit = admin || (own && !x.assigned);
       const date = x.completed || x.due,
-        today = istToday(),
+        today = clockIST(at).slice(0, 10),
         label =
           date === today
             ? "Today"
@@ -396,10 +472,14 @@ function focusLines(list) {
             ) +
             "</small>"
           : "") +
-        '</div><span class="' +
-        (!x.completed && date && date < today ? "missed" : "") +
-        '">' +
-        label +
+        '</div><span class="priorityWhen ' +
+        (priorityLate(x, at) ? "missed" : "") +
+        '"><span>' +
+        esc(label) +
+        "</span>" +
+        (!x.completed && x.due && x.dueTime
+          ? "<strong>" + esc(priorityTime(x.dueTime)) + "</strong>"
+          : "") +
         "</span></div>"
       );
     })
@@ -425,7 +505,10 @@ function scopeSwitch() {
 function showComposer() {
   const f = $("capture");
   f.classList.toggle("writing");
-  if (f.classList.contains("writing")) f.elements.text.focus();
+  if (f.classList.contains("writing")) {
+    morph52(f);
+    f.elements.text.focus();
+  }
 }
 function teamIdeas() {
   const ideas = rangeTeam()
@@ -497,6 +580,7 @@ function refreshGreeting() {
   if (!title || document.hidden) return;
   title.textContent = greetingFor(Date.now(), admin ? "team" : viewer);
   $("todayDFP").textContent = displayDay(istToday());
+  refreshPriorityClock();
 }
 function displayDay(today) {
   return new Date(today + "T12:00Z").toLocaleDateString("en-GB", {
@@ -506,25 +590,110 @@ function displayDay(today) {
     timeZone: "UTC",
   });
 }
-setInterval(refreshGreeting, 30000);
+setInterval(refreshGreeting, 15000);
 document.addEventListener("visibilitychange", refreshGreeting);
+let priorityClockStamp = "";
+function focusSections(at = Date.now()) {
+  const today = clockIST(at).slice(0, 10),
+    week = addDays(today, -((new Date(today).getUTCDay() + 6) % 7)),
+    list = allFocus(),
+    deadline = (x) => (x.due ? x.due + "T" + (x.dueTime || "23:59") : "9999"),
+    open = list
+      .filter((x) => !x.completed)
+      .sort((a, b) => deadline(a).localeCompare(deadline(b))),
+    completed = list
+      .filter((x) => x.completed >= week)
+      .sort((a, b) => b.completed.localeCompare(a.completed)),
+    overdue = open.filter((x) => priorityLate(x, at)),
+    now = open.filter(
+      (x) => (!x.due || x.due <= today) && !priorityLate(x, at),
+    ),
+    later = open.filter((x) => x.due > today),
+    thisWeek = later.filter((x) => x.due < addDays(week, 7)),
+    future = later.filter((x) => x.due >= addDays(week, 7)),
+    finishedToday = completed.filter((x) => x.completed === today),
+    total = overdue.length + now.length + finishedToday.length;
+  return {
+    today,
+    overdue,
+    now,
+    thisWeek,
+    future,
+    completed,
+    finishedToday,
+    total,
+    at,
+    stamp: JSON.stringify([today, overdue.map((x) => [x.i, x.id])]),
+  };
+}
+function paintPrioritySections(data) {
+  const {
+    overdue,
+    now,
+    thisWeek,
+    future,
+    completed,
+    finishedToday,
+    total,
+    at,
+    stamp,
+  } = data;
+  priorityClockStamp = stamp;
+  const doneWasOpen = $("focusDone").querySelector("details")?.open;
+  $("todayCount").innerHTML = total
+    ? ' <small class="fraction">' +
+      finishedToday.length +
+      " of " +
+      total +
+      "</small>"
+    : "";
+  $("focusProgress").innerHTML = total
+    ? '<div class="dayMeter" role="progressbar" aria-label="Completed today" aria-valuenow="' +
+      finishedToday.length +
+      '" aria-valuemin="0" aria-valuemax="' +
+      total +
+      '"><i style="width:' +
+      (100 * finishedToday.length) / total +
+      '%"></i></div>'
+    : "";
+  $("focusDue").innerHTML =
+    (overdue.length
+      ? '<section class="attention51"><div class="attentionHead51"><h3>Overdue <span>' +
+        overdue.length +
+        "</span></h3><p>Please finish these soon.</p></div>" +
+        focusLines(overdue, at) +
+        "</section>"
+      : "") +
+    focusLines(now, at) +
+    (!now.length && !overdue.length
+      ? '<p class="soft">' +
+        (total ? "Everything for today is done." : "Nothing due today.") +
+        "</p>"
+      : "");
+  $("focusFuture").innerHTML =
+    (thisWeek.length
+      ? "<h3>Later this week</h3>" + focusLines(thisWeek, at)
+      : "") +
+    (future.length ? "<h3>Coming up</h3>" + focusLines(future, at) : "");
+  $("focusDone").innerHTML =
+    '<details class="doneFold" ' +
+    ((doneWasOpen ?? (completed.length > 0 && completed.length <= 3))
+      ? "open"
+      : "") +
+    "><summary>Completed this week <span>" +
+    completed.length +
+    "</span></summary>" +
+    focusLines(completed, at) +
+    "</details>";
+}
+function refreshPriorityClock() {
+  if (document.hidden || !$("focusDue") || !db) return;
+  const state = focusSections();
+  if (priorityClockStamp !== state.stamp) paintPrioritySections(state);
+}
 function focusHome() {
   const today = istToday(),
-    week = monday(),
-    list = allFocus(),
-    open = list
-      .filter((t) => !t.completed)
-      .sort((a, b) => (a.due || "9999").localeCompare(b.due || "9999")),
-    completed = list
-      .filter((t) => t.completed >= week)
-      .sort((a, b) => b.completed.localeCompare(a.completed));
-  const now = open.filter((x) => !x.due || x.due <= today),
-    later = open.filter((x) => x.due > today);
-  const thisWeek = later.filter((x) => x.due < addDays(week, 7)),
-    future = later.filter((x) => x.due >= addDays(week, 7));
-  const finishedToday = completed.filter((x) => x.completed === today),
-    total = now.length + finishedToday.length;
-  const heading = greetingFor(Date.now(), admin ? "team" : viewer);
+    heading = greetingFor(Date.now(), admin ? "team" : viewer);
   $("bar").innerHTML = "";
   $("foot").textContent = "";
   $("page").innerHTML =
@@ -535,49 +704,19 @@ function focusHome() {
     "</h2></div>" +
     scopeSwitch() +
     "</div>" +
-    '<div class="headFocus"><h3>Today' +
-    (total
-      ? ' <small class="fraction">' +
-        finishedToday.length +
-        " of " +
-        total +
-        "</small>"
-      : "") +
-    "</h3>" +
+    '<div class="headFocus"><h3>Today<span id="todayCount"></span></h3>' +
     (admin
       ? btn("Assign priority", "focusEdit(r)", "rose")
       : btn("Add priority", "showComposer()", "composerLink")) +
     "</div>" +
     (!admin
-      ? '<form id="capture"><textarea name="text" rows="1" placeholder="What’s your priority?" aria-label="New priority" required maxlength="1200"></textarea><input name="due" aria-label="Due date" type="date" value="' +
-        today +
-        '"><button class="rose">Add</button></form>'
+      ? '<form id="capture"><textarea name="text" rows="1" placeholder="What’s your priority?" aria-label="New priority" required maxlength="1200"></textarea>' +
+        priorityDeadlineFields(today) +
+        '<button class="rose">Add</button></form>'
       : "") +
-    (total
-      ? '<div class="dayMeter" role="progressbar" aria-label="Completed today" aria-valuenow="' +
-        finishedToday.length +
-        '" aria-valuemin="0" aria-valuemax="' +
-        total +
-        '"><i style="width:' +
-        (100 * finishedToday.length) / total +
-        '%"></i></div>'
-      : "") +
-    focusLines(now) +
-    (!now.length
-      ? '<p class="soft">' +
-        (total ? "Everything for today is done." : "Nothing due today.") +
-        "</p>"
-      : "") +
+    '<div id="focusProgress"></div><div id="focusDue"></div>' +
     (personal() ? "" : '<div id="recapSlot"></div>') +
-    (thisWeek.length ? "<h3>Later this week</h3>" + focusLines(thisWeek) : "") +
-    (future.length ? "<h3>Coming up</h3>" + focusLines(future) : "") +
-    '<details class="doneFold" ' +
-    (completed.length && completed.length <= 3 ? "open" : "") +
-    "><summary>Completed this week <span>" +
-    completed.length +
-    "</span></summary>" +
-    focusLines(completed) +
-    "</details>" +
+    '<div id="focusFuture"></div><div id="focusDone"></div>' +
     (!personal()
       ? '<div class="dailyBar">' +
         btn("Field visit", "chooseVisit()", "light") +
@@ -591,13 +730,30 @@ function focusHome() {
     '<div class="focusLinks">' +
     (scopeAll ? "" : btn("All notes", "go(r,10)")) +
     "</div></section>";
+  paintPrioritySections(focusSections());
   if ($("recapSlot")) showRecap();
   const capture = $("capture");
   if (capture) {
-    const dkey = "priority-" + viewer;
+    const dkey = "priority-" + viewer,
+      deadlineKey = "priority-deadline-" + viewer;
     const f = capture.elements;
     f.text.value = sessionStorage.getItem(dkey) || "";
-    if (f.text.value) capture.classList.add("writing");
+    const deadline = JSON.parse(sessionStorage.getItem(deadlineKey) || "null");
+    if (deadline) {
+      f.due.value = deadline.due;
+      f.dueTime.value = deadline.time;
+    }
+    if (f.text.value || deadline) capture.classList.add("writing");
+    bindDeadline(f);
+    const saveDeadline = () =>
+      sessionStorage.setItem(
+        deadlineKey,
+        JSON.stringify({ due: f.due.value, time: f.dueTime.value }),
+      );
+    f.due.addEventListener("input", saveDeadline);
+    f.due.addEventListener("change", saveDeadline);
+    f.dueTime.addEventListener("input", saveDeadline);
+    f.dueTime.addEventListener("change", saveDeadline);
     function grow() {
       f.text.style.height = "auto";
       f.text.style.height = Math.min(f.text.scrollHeight + 4, 180) + "px";
@@ -620,8 +776,9 @@ function focusHome() {
     };
     capture.onsubmit = (e) => {
       e.preventDefault();
-      if (addFocus(f.text.value, viewer, f.due.value)) {
+      if (addFocus(f.text.value, viewer, f.due.value, f.dueTime.value)) {
         sessionStorage.removeItem(dkey);
+        sessionStorage.removeItem(deadlineKey);
         render();
         if (innerWidth > 760)
           $("capture").elements.text.focus({ preventScroll: true });
@@ -1004,8 +1161,7 @@ async function push(scope, s) {
       merged = true;
     }
   }
-  if (scope === "shared" && $("toast").hidden && v !== 2 && !personal())
-    notify("✓ Saved");
+  if (scope === "shared" && v !== 2 && !personal()) tick52();
   if (merged) {
     render();
     notify("Added changes saved on another device");
@@ -1260,6 +1416,7 @@ function changeRegion(a) {
 }
 function render() {
   drawDock();
+  requestAnimationFrame(count52);
   document.querySelector("main").classList.toggle("wide", v === 1 || v >= 4);
   if (v === 1 || v === 4) syncOrgs();
   save();
@@ -1332,7 +1489,7 @@ function render() {
             : "Search NGOs, PMs or notes…") +
       '" value="' +
       esc(filter) +
-      '" oninput="filter=this.value;sheet()"></div>';
+      '" oninput="filter=this.value;animatedFilter52(sheet)"></div>';
     sheet();
     return;
   }
@@ -1382,6 +1539,10 @@ function render() {
     $("query").insertAdjacentHTML("afterend", voiceBtn("query"));
     resize();
   }
+  if (v === 10) {
+    $("bar").insertAdjacentHTML("beforeend", '<div id="chips52"></div>');
+    $("query").routing = quickControls($("chips52"), $("query"), () => r);
+  }
   if (v === 1) sheet();
   else if (taskView()) tasks();
   else notes();
@@ -1428,6 +1589,7 @@ function quick() {
     by: viewer,
   };
   book().notes.unshift(n);
+  if (v === 10 && q.routing) linkQuick(book(), n, q.routing.get());
   draft[context()] = "";
   render();
 }
@@ -1550,6 +1712,7 @@ function notes() {
           '<p class="body">' +
           esc(n.text) +
           "</p>" +
+          (v === 10 ? noteExtras52(b, n) : "") +
           "</div>"
         );
       })
@@ -1563,6 +1726,7 @@ function notes() {
   );
 }
 function editNote(id) {
+  if (v === 10) return editQuick52(r, id);
   let b = book(),
     n = b.notes.find((n) => n.id === id);
   form(
@@ -1744,7 +1908,8 @@ function openVoice(target) {
   let dest =
     target === "query"
       ? $("query")
-      : $(target).querySelector("textarea,input[name=text]");
+      : $(target).querySelector("textarea[name=note]") ||
+        $(target).querySelector("textarea,input[name=text]");
   let a = (activeAudio = {});
   audioDialog.innerHTML =
     '<div class="line"><h2>Voice note</h2><button aria-label="Close voice note" onclick="audioDialog.close()">✕</button></div><p class="sub">Record with permission or choose an audio file. For short clips up to 10 minutes. Only the text you insert is kept.</p><div class="audioTools"><button class="rose" id="recBtn">' +
@@ -1917,7 +2082,10 @@ function pop(title, html) {
     esc(title) +
     '</h2><button aria-label="Close" onclick="modal.close()">✕</button></div>' +
     html;
+  modal.dataset.changed = "";
   if (!modal.open) modal.showModal();
+  modal.scrollTop = 0;
+  morph52(modal);
   modal.querySelector("input,textarea")?.focus();
 }
 function field(name, label, x = "", type = "text", req = true) {
@@ -2096,6 +2264,7 @@ const recordText = (x) =>
   ].join(" ");
 const entries = (x, k) => x.history.filter((h) => (h.kind || "Note") === k);
 function profile(id) {
+  if (id) remember52(r, id);
   const o = id && recordById(id);
   form(
     o ? "Edit NGO" : "Add NGO",
@@ -2113,11 +2282,12 @@ function profile(id) {
       field("founder", "Head name", o?.founder?.name, "text", false) +
       field(
         "context",
-        "NGO background",
+        "Context",
         (o && entries(o, "Context")[0]?.text) ?? o?.founder?.text ?? "",
         "area",
         false,
       ) +
+      field("note", "New note", "", "area", false) +
       '<p class="sub">Contact details can be edited after revealing the contact column.</p>',
     (x) => {
       if (!x.ngo) return false;
@@ -2129,6 +2299,7 @@ function profile(id) {
       if (o) childrenOf(o).forEach((c) => (c.ngo = x.ngo));
       else D().orgs.push(a);
       a.ngo = x.ngo;
+      remember52(r, a.id);
       a.pm = x.pm;
       if (o && a.vendor !== x.vendor) a.hideSupply = false;
       a.vendor =
@@ -2138,12 +2309,14 @@ function profile(id) {
       a.state = canonicalState(x.state);
       pmFilter = condition = "";
       a.founder = { name: x.founder, text: o?.founder?.text || "", phone: "" };
-      const old = entries(a, "Context")[0];
-      if (x.context !== (old?.text ?? a.founder.text))
-        a.history.unshift({ kind: "Context", d: Date.now(), text: x.context });
+      saveContext53(a, x.context, contextRoutes);
+      if (x.note) saveNote53(a, x.note, "Note", noteRoutes);
       filter = "";
     },
   );
+  const contextRoutes = contextHints53($("edit").elements.context),
+    noteRoutes = routePreview($("edit").elements.note);
+  $("edit").elements.note.placeholder = "What happened?";
   if (o)
     $("edit")
       .querySelector(".actions")
@@ -2765,6 +2938,7 @@ function deleteDirectory(id) {
       b.vendors = b.vendors.filter((x) => !x.noteSource || !orgIds.has(x.link));
     if (b.logs) b.logs = b.logs.filter((t) => !orgIds.has(t.link));
     b.events = (b.events || []).filter((e) => !orgIds.has(e.org));
+    b.notes = b.notes.filter((n) => !n.quick || !orgIds.has(n.org));
     b.orgs = b.orgs.filter((o) => !orgIds.has(o.id));
     b.centres = b.centres.filter((c) => !centreIds.has(c.id));
     b.tasks = b.tasks.filter(
@@ -4051,6 +4225,7 @@ function chooseVisit() {
   draw();
 }
 function visitForm(i, id, vid) {
+  remember52(i, id);
   const o = db[i].orgs.find((o) => o.id === id),
     t = o.visits?.find((a) => a.id === vid);
   const centres = unique([
@@ -4119,6 +4294,7 @@ function visitForm(i, id, vid) {
       field("outcome", "What changed?", t?.outcome || "", "area", false) +
       "</div>",
     (z) => {
+      if (pic.busy()) return false;
       if (z.date > istToday() || !z.date) return false;
       const first =
         !t && lastVisit(o) < quarterStart() && z.date >= quarterStart();
@@ -4139,6 +4315,7 @@ function visitForm(i, id, vid) {
         centre: z.centre || "",
         state: z.state,
         note: z.note,
+        photo: pic.get(),
         skipTopics: routes.skip(),
         status,
         outcome: acted ? z.outcome : "",
@@ -4148,6 +4325,7 @@ function visitForm(i, id, vid) {
       if (t) Object.assign(t, next);
       else (o.visits ??= []).unshift({ id: uid(), ...next });
       routeWork(db[i], o, t || o.visits[0]);
+      if (!t) queueMicrotask(() => visitFlash52(visitState(i, o, next)));
       requestAnimationFrame(() => reveal(document.querySelector(".passport")));
       const stats = fieldStats();
       if (first || (status === "Acted" && current !== 2)) {
@@ -4184,6 +4362,7 @@ function visitForm(i, id, vid) {
         centre: controls.centre.value,
       });
     };
+  const pic = attach53(f, controls.note, t?.photo);
   const routes = routePreview(controls.note, t);
   controls.date.max = istToday();
   f.querySelector(".actions .rose").textContent = t
@@ -4231,6 +4410,7 @@ function journalRow(i, o, t) {
         esc([visitLabel(t.date), t.by, t.centre].filter(Boolean).join(" · ")) +
         "</small>" +
         (t.note ? '<span class="heard">' + esc(t.note) + "</span>" : "") +
+        photo52(t) +
         (t.status === "Open"
           ? '<span class="needs">Follow up →</span>'
           : t.status === "Acted"
@@ -4489,10 +4669,12 @@ function sheet() {
         ? "toggleOrg('" + id + "')"
         : edit;
     rows +=
-      "<tr><td>" +
+      '<tr data-org52="' +
+      id +
+      '"><td>' +
       cellButton("Edit PM", edit, o.pm) +
       '</td><td><div class="orgName">' +
-      cellButton(o.ngo, nameAction, o.ngo, "dark") +
+      cellButton(o.ngo, "story52('" + id + "')", o.ngo, "dark") +
       btn(
         '<span aria-label="Write note" title="Write note">' +
           icon('<path d="M4 4h16v12l-4 4H4zM8 9h8M8 13h5M16 20v-4h4"/>') +
@@ -4535,9 +4717,19 @@ function sheet() {
           ? "••••••"
           : "") +
       "</button></td><td>" +
-      cellButton("Context", edit, contextText(o)) +
+      cellButton(
+        "Context",
+        "historyOf('" + id + "','Context')",
+        contextText(o) || "Write context",
+        contextText(o) ? "" : "empty53",
+      ) +
       "</td><td>" +
-      cellButton("Notes", "historyOf('" + id + "')", notes[0]?.text) +
+      cellButton(
+        "Notes",
+        "historyOf('" + id + "')",
+        notes[0]?.text || "Write a note",
+        notes[0]?.text ? "" : "empty53",
+      ) +
       '</td><td class="lastCell">' +
       visitCell(o) +
       "</td></tr>";
@@ -4554,6 +4746,7 @@ function sheet() {
   }
   $("page").innerHTML =
     passportBar() +
+    strip52(orgs) +
     '<div class="toolbar"><div class="directoryFilters">' +
     (matchMedia("(max-width:760px)").matches
       ? "<details><summary>Filters" +
@@ -4610,54 +4803,108 @@ function sheet() {
     " centres";
 }
 function toggleOrg(id) {
+  remember52(r, id);
   if (expanded.has(id)) expanded.delete(id);
   else expanded.add(id);
   sheet();
   if (expanded.has(id))
     document.querySelectorAll(".kid").forEach((el) => reveal(el));
 }
+function contextHints53(input) {
+  const initial = input.value.trim();
+  return routePreview(input, null, () => input.value.trim() !== initial);
+}
+function saveContext53(o, text, routes) {
+  if (text === contextText(o).trim()) return;
+  const old = entries(o, "Context")[0];
+  if (old?.autoContext) {
+    routeWork(D(), o, old, true);
+    old.autoContext = false;
+  }
+  const h = {
+    id: uid(),
+    kind: "Context",
+    d: Date.now(),
+    text,
+    by: viewer,
+    autoContext: true,
+    skipTopics: routes.skip(),
+  };
+  o.history.unshift(h);
+  routeWork(D(), o, h);
+}
+function saveNote53(c, text, kind, routes, photo = "") {
+  const h = {
+    id: uid(),
+    kind,
+    text,
+    by: viewer,
+    d: Date.now(),
+    skipTopics: routes.skip(),
+  };
+  if (photo) h.photo = photo;
+  c.history.unshift(h);
+  routeWork(D(), c, h);
+}
+function attach53(f, input, initial = "") {
+  const host = document.createElement("div");
+  host.className = "attach53";
+  input.closest("label").after(host);
+  host.innerHTML =
+    '<button type="button" class="photoBtn53">Attach photo</button><div id="photo52"></div>';
+  const pic = photoInput52(
+    host.lastElementChild,
+    f.querySelector(".rose"),
+    initial,
+  );
+  host.firstChild.onclick = () => host.querySelector("input").click();
+  return pic;
+}
 function historyOf(id, kind = "Note") {
   const c = recordById(id);
   const child = D().centres.includes(c);
+  remember52(
+    r,
+    child ? D().orgs.find((o) => norm(o.ngo) === norm(c.ngo))?.id : id,
+  );
   const old = D().tasks.filter((t) => t.link === id && !t.done);
   pop(
     c.ngo + (child ? " · " + c.name : ""),
-    '<div class="line sub">' +
+    '<form id="record">' +
+      (!child
+        ? field("context", "Context", contextText(c), "area", false)
+        : "") +
+      (child
+        ? '<input type="hidden" name="kind" value="Note">'
+        : '<div class="noteKind53"><strong>New note</strong><select aria-label="Note type" name="kind">' +
+          sections
+            .map(
+              (k) =>
+                "<option " +
+                (k === kind ? "selected " : "") +
+                'value="' +
+                k +
+                '">' +
+                (k === "Note" ? "General" : heading(k)) +
+                "</option>",
+            )
+            .join("") +
+          "</select></div>") +
+      '<label class="write53">' +
+      (child ? "Centre notes" : "") +
+      '<textarea name="note" aria-label="New note" placeholder="What happened?" rows="2"></textarea></label>' +
+      '<div class="bar53">' +
+      voiceBtn("record") +
+      '<button class="rose">Save</button></div></form>' +
+      '<div class="line sub">' +
       (child
         ? btn("Edit centre", "centre('" + id + "')")
         : btn("Edit NGO", "profile('" + id + "')") +
           btn("New centre", "centre(null,'" + id + "')")) +
       "</div>" +
-      '<form id="record">' +
-      (child
-        ? '<input type="hidden" name="kind" value="Note">'
-        : '<label>Section<select name="kind">' +
-          sections
-            .map(
-              (k) =>
-                '<option value="' +
-                k +
-                '" ' +
-                (k === kind ? "selected" : "") +
-                ">" +
-                heading(k) +
-                "</option>",
-            )
-            .join("") +
-          "</select></label>") +
-      field(
-        "note",
-        kind === "Best practices"
-          ? "What makes this NGO or centre special?"
-          : child
-            ? "Centre notes"
-            : "Notes",
-        "",
-        "area",
-      ) +
-      voiceBtn("record") +
-      ' <button class="rose">Save entry</button></form>' +
-      (c.founder?.text
+      (c.founder?.text &&
+      entries(c, "Context").length &&
+      c.founder.text !== contextText(c)
         ? '<p class="body"><small>Head context</small><br>' +
           esc(c.founder.text) +
           "</p>"
@@ -4675,30 +4922,57 @@ function historyOf(id, kind = "Note") {
         .map(
           (h, i) =>
             '<div class="log"><div class="line"><small>' +
-            esc(heading(h.kind || "Note")) +
+            esc(
+              [heading(h.kind || "Note"), h.interaction, h.feedback]
+                .filter(Boolean)
+                .join(" · "),
+            ) +
             " · " +
             date(h.d) +
             "</small>" +
             btn("Edit", "editEntry('" + id + "'," + i + ")", "sub") +
             '</div><p class="body">' +
             esc(h.text) +
-            "</p></div>",
+            "</p>" +
+            photo52(h.quickId ? D().notes.find((n) => n.id === h.quickId) : h) +
+            "</div>",
         )
         .join(""),
   );
-  const routes = routePreview($("record").elements.note);
-  $("record").onsubmit = (e) => {
+  const f = $("record"),
+    note = f.elements.note,
+    context = f.elements.context;
+  const pic = attach53(f, note),
+    routes = routePreview(note),
+    ctx = context && contextHints53(context);
+  for (const area of f.querySelectorAll("textarea")) {
+    const fit = () => {
+      area.style.height = "auto";
+      area.style.height = Math.min(area.scrollHeight + 4, 180) + "px";
+    };
+    area.addEventListener("input", fit);
+    fit();
+  }
+  if (context)
+    context.placeholder = "Background, who they serve, what stands out…";
+  (kind === "Context" && context ? context : note).focus();
+  modal.scrollTop = 0;
+  f.onsubmit = (e) => {
     e.preventDefault();
-    const f = new FormData(e.target),
-      text = f.get("note").trim();
-    if (!text) return;
-    c.history.unshift({
-      kind: f.get("kind"),
-      text,
-      d: Date.now(),
-      skipTopics: routes.skip(),
-    });
-    routeWork(D(), c, c.history[0]);
+    if (pic.busy()) return;
+    const text = note.value.trim();
+    if (
+      !text &&
+      (pic.get() || !context || context.value.trim() === contextText(c).trim())
+    ) {
+      note.focus();
+      note.setCustomValidity("Write a note before saving.");
+      note.reportValidity();
+      note.setCustomValidity("");
+      return;
+    }
+    if (context) saveContext53(c, context.value.trim(), ctx);
+    if (text) saveNote53(c, text, f.elements.kind.value, routes, pic.get());
     save();
     sheet();
     modal.close();
@@ -4707,11 +4981,15 @@ function historyOf(id, kind = "Note") {
 function editEntry(id, i) {
   const c = recordById(id),
     h = c.history[i];
+  if (h.quickId && D().notes.some((n) => n.id === h.quickId))
+    return editQuick52(r, h.quickId);
   form(
     "Edit " + heading(h.kind || "Note"),
     field("text", "Entry", h.text, "area"),
     (o) => {
       if (!o.text) return false;
+      if (pic?.busy()) return false;
+      if (pic) h.photo = pic.get();
       h.text = o.text;
       h.skipTopics = routes.skip();
       routeWork(D(), c, h);
@@ -4722,6 +5000,10 @@ function editEntry(id, i) {
     },
   );
   const routes = routePreview($("edit").elements.text, h);
+  const pic =
+    h.kind === "Context"
+      ? null
+      : attach53($("edit"), $("edit").elements.text, h.photo);
 }
 function contactPrompt(id) {
   const region = r;
@@ -5291,26 +5573,27 @@ function searchAll(scope = false) {
         : "<small>People and Personal are excluded from global search.</small>") +
       '<div id="results"></div>',
   );
-  $("term").oninput = () => {
-    $("results").innerHTML =
-      all
-        .filter(([i, id, s, t]) =>
-          norm(regions[i] + s + t).includes(norm($("term").value)),
-        )
-        .map(([i, id, s, t]) =>
-          btn(
-            "<small>" +
-              regions[i] +
-              " · " +
-              esc(s) +
-              "</small>" +
-              esc(t.slice(0, 95)),
-            "jump('" + id + "'," + i + "," + privateSearch + ")",
-            "result",
-          ),
-        )
-        .join("") || empty("No matches");
-  };
+  $("term").oninput = () =>
+    animatedFilter52(() => {
+      $("results").innerHTML =
+        all
+          .filter(([i, id, s, t]) =>
+            norm(regions[i] + s + t).includes(norm($("term").value)),
+          )
+          .map(([i, id, s, t]) =>
+            btn(
+              "<small>" +
+                regions[i] +
+                " · " +
+                esc(s) +
+                "</small>" +
+                esc(t.slice(0, 95)),
+              "jump('" + id + "'," + i + "," + privateSearch + ")",
+              "result",
+            ),
+          )
+          .join("") || empty("No matches");
+    });
   $("term").oninput();
 }
 function jump(id, i = r, priv = false) {
@@ -5331,7 +5614,13 @@ function jump(id, i = r, priv = false) {
           esc(
             match.completed
               ? "Completed " + match.completed
-              : match.due || "Open",
+              : match.due
+                ? "Due " +
+                  match.due +
+                  (match.dueTime
+                    ? " · " + priorityTime(match.dueTime) + " IST"
+                    : "")
+                : "Open",
           ) +
           "</small>",
       );
@@ -5545,22 +5834,33 @@ function drawAnswer() {
   $("answer").innerHTML = html;
 }
 
-function quickLog() {
+function quickLog(orgId = "") {
   pop(
     "General notes",
     '<form id="chatNote">' +
       (scopeAll
         ? pick("region", "Region", regions.slice(0, 2), regions[r])
         : "<small>" + regions[r] + "</small>") +
-      '<div id="chatLines"></div><div class="composer46"><textarea rows="1" required name="text" aria-label="General note" placeholder="Write a note…"></textarea>' +
+      '<div id="chatLines"></div><div class="compose52"><div id="photo52"></div><div id="chips52"></div><div class="composer46"><button type="button" id="camera52" aria-label="Attach photo">📷</button><textarea rows="1" required name="text" aria-label="General note" placeholder="What happened?"></textarea>' +
       voiceBtn("chatNote") +
       '<button class="rose" aria-label="Save note">' +
       icon('<path d="M12 21V4M5 11l7-7 7 7"/>') +
-      '</button></div><small role="status" id="noteStatus"></small></form>',
+      '</button></div><small role="status" id="noteStatus"></small></div></form>',
   );
   const f = $("chatNote"),
     input = f.elements.text,
     idx = () => (scopeAll ? regions.indexOf(f.elements.region.value) : r);
+  const ctl = quickControls(
+    $("chips52"),
+    input,
+    idx,
+    orgId ? { org: orgId, text: "" } : null,
+  );
+  const pic = photoInput52($("photo52"), f.querySelector(".rose"));
+  $("camera52").innerHTML = icon(
+    '<path d="M3 7h4l2-3h6l2 3h4v13H3Z"/><circle cx="12" cy="13" r="4"/>',
+  );
+  $("camera52").onclick = pic.open;
   function show() {
     const entries = db[idx()].notes
       .filter((n) => n.p === -1)
@@ -5574,12 +5874,19 @@ function quickLog() {
             esc([n.by, date(n.d), clock(n.d)].filter(Boolean).join(" · ")) +
             "</small><p>" +
             esc(n.text) +
-            "</p></div>",
+            "</p>" +
+            noteExtras52(db[idx()], n) +
+            btn("Edit", "editQuick52(" + idx() + ",'" + n.id + "')", "edit52") +
+            "</div>",
         )
         .join("") || '<p class="soft">No notes yet.</p>';
     $("chatLines").scrollTop = $("chatLines").scrollHeight;
   }
-  if (scopeAll) f.elements.region.onchange = show;
+  if (scopeAll)
+    f.elements.region.onchange = () => {
+      ctl.reset();
+      show();
+    };
   const voice = f.querySelector(".voiceBtn");
   voice.innerHTML = mic;
   voice.setAttribute("aria-label", "Voice note");
@@ -5594,15 +5901,23 @@ function quickLog() {
       if (failure) $("noteStatus").textContent = failure;
       return;
     }
-    db[idx()].notes.unshift({
+    if (pic.busy()) return;
+    const b = db[idx()];
+    const n = {
       id: uid(),
       d: Date.now(),
       by: viewer,
       title: "",
       p: -1,
       text,
-    });
+      photo: pic.get(),
+    };
+    b.notes.unshift(n);
+    linkQuick(b, n, ctl.get());
     input.value = "";
+    pic.reset();
+    ctl.reset();
+    modal.dataset.changed = "";
     input.oninput();
     show();
     reveal($("chatLines").lastElementChild);
@@ -5611,7 +5926,7 @@ function quickLog() {
     const label = $("noteStatus");
     label.textContent = "Saving…";
     await pending;
-    label.textContent = failure || "Saved to general notes";
+    label.textContent = failure || "✓ Saved";
   };
   input.onkeydown = (e) => {
     if (
@@ -5772,6 +6087,7 @@ async function livingMap() {
     svg.querySelectorAll("circle").forEach((x) => x.remove());
     host.append(document.importNode(svg, true));
     paint();
+    pulseState52(host, flashState52);
   } catch {
     host.textContent = "Map unavailable. Select a state below.";
   }
@@ -5893,6 +6209,17 @@ const routeTitles = {
   bid: "Rebidding",
   compliance: "Compliance",
 };
+function supplier53(t) {
+  return (
+    /\b(want|wants|requested|request|need|needs|asked for|change|replace|switch|chahiye)\b/.test(
+      t,
+    ) &&
+    /\b(rice|ration|dal|supplier|vendor|atta|material|grain|menu|vegetables|milk|delivery|meals?)\b/.test(
+      t,
+    ) &&
+    !/\b(no change|no need|doesn t want|don t want|not required)\b/.test(t)
+  );
+}
 function detectTopics(text) {
   const hits = {};
   for (const clause of text.split(
@@ -5943,6 +6270,8 @@ function detectTopics(text) {
     )
       add("compliance");
   }
+  if (!hits.feedback && supplier53(tokens52(text)))
+    hits.feedback = [text.trim()];
   return Object.fromEntries(
     Object.entries(hits).map(([k, parts]) => [k, parts.join(" · ")]),
   );
@@ -5966,7 +6295,9 @@ function routePreview(input, link, enabled = () => true) {
               k +
               '">' +
               (skip.has(k) ? "" : "✓ ") +
-              routeTitles[k] +
+              (k === "feedback" && supplier53(tokens52(input.value))
+                ? "Supplier request"
+                : routeTitles[k]) +
               "</button>",
           )
           .join("")
@@ -5990,7 +6321,15 @@ function routeWork(b, c, h, remove = false) {
     b.orgs.find((x) => norm(x.ngo) === norm(c.ngo));
   if (!o) return;
   const source = c.id + "_" + (h.id || h.d),
-    hits = remove ? {} : detectTopics(h.text || h.note || "");
+    hits = remove
+      ? {}
+      : h.quickId && Array.isArray(h.routes)
+        ? Object.fromEntries(
+            h.routes
+              .filter((k) => Object.hasOwn(routeTitles, k))
+              .map((k) => [k, h.text]),
+          )
+        : detectTopics(h.text || h.note || "");
   for (const k of Array.isArray(h.skipTopics) ? h.skipTopics : [])
     delete hits[k];
   const date = h.date || new Date(h.d + 19800000).toISOString().slice(0, 10);
@@ -6057,7 +6396,7 @@ function routeWork(b, c, h, remove = false) {
     labels.push(routeTitles.cost);
   }
   if (reports.length || other.length) o.costReports = other;
-  if (labels.length) notify("Linked to " + labels.join(" · "));
+  if (labels.length && !h.quickId) notify("Linked to " + labels.join(" · "));
 }
 
 // Store-only ZIP for the phone. No third-party upload or server-side file.
@@ -6171,15 +6510,26 @@ function analysisFiles(snap) {
           row("directory_notes", {
             ...base,
             ...entry,
+            photo: undefined,
+            hasPhoto: entry.photo ? "Yes" : "",
             recorded: new Date(entry.d).toISOString(),
           });
-        for (const entry of visits || []) row("visits", { ...base, ...entry });
+        for (const entry of visits || [])
+          row("visits", {
+            ...base,
+            ...entry,
+            photo: undefined,
+            hasPhoto: entry.photo ? "Yes" : "",
+          });
         for (const entry of costReports || [])
           row("purchase_order_notes", { ...base, ...entry });
       }
     }
     for (const key of ["priorities", "notes", "tasks", "schools"])
-      for (const x of b[key] || []) row(key, { region, ...x });
+      for (const x of b[key] || []) {
+        const { photo, ...values } = x;
+        row(key, { region, ...values, ...(photo ? { hasPhoto: "Yes" } : {}) });
+      }
     for (const k of groups.flat())
       for (const x of asRows(k, b)) row(k, { region, ...x });
   });
@@ -6236,5 +6586,861 @@ function allData() {
     }
   };
 }
+
+// Shared regional quick notes. Matching never transmits a draft to an AI service.
+const tokens52 = (s) =>
+  " " +
+  String(s || "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
+    .trim() +
+  " ";
+function suggest52(b, text) {
+  const t = tokens52(text),
+    orgs = b.orgs,
+    names = new Map();
+  for (const o of orgs) names.set(o.id, [o.ngo]);
+  for (const c of b.centres) {
+    const o = orgs.find((x) => norm(x.ngo) === norm(c.ngo));
+    if (o) names.get(o.id).push(c.name);
+  }
+  const hits = [];
+  for (const [id, labels] of names)
+    for (const label of labels) {
+      const name = tokens52(label);
+      if (
+        name.trim().length < 3 ||
+        /^(school|centre|center|hostel|ngo|foundation|trust|home|residential|primary school)$/i.test(
+          name.trim(),
+        )
+      )
+        continue;
+      const pos = t.indexOf(name);
+      if (pos >= 0) hits.push({ id, pos, end: pos + name.length });
+    }
+  const ids = [
+    ...new Set(
+      hits
+        .filter(
+          (h) =>
+            !hits.some(
+              (a) =>
+                a.pos <= h.pos &&
+                a.end >= h.end &&
+                (a.pos < h.pos || a.end > h.end),
+            ),
+        )
+        .map((h) => h.id),
+    ),
+  ];
+  const request = supplier53(t);
+  const topics = Object.keys(detectTopics(text));
+  if (request && !topics.includes("feedback")) topics.push("feedback");
+  const interaction = /\bfounder\b/.test(t)
+    ? "Founder conversation"
+    : /\b(principal|headmaster|headmistress)\b/.test(t)
+      ? "School head"
+      : /\b(call|called|phone)\b/.test(t)
+        ? "Phone call"
+        : /\b(met|meeting)\b/.test(t)
+          ? "Meeting"
+          : "";
+  const feedback =
+    /\b(ration|rice|food|meal|meals)\b/.test(t) &&
+    /\b(quality|good|bad|happy|poor|excellent)\b/.test(t)
+      ? /\b(ration|rice)\b/.test(t)
+        ? "Ration quality"
+        : "Meal quality"
+      : /\bfeedback\b/.test(t)
+        ? "Feedback"
+        : "";
+  return {
+    org: ids.length === 1 ? ids[0] : "",
+    ambiguous: ids.length > 1,
+    interaction,
+    feedback,
+    request,
+    topics,
+  };
+}
+function quickControls(host, input, idx, prior) {
+  let manual = {},
+    switches = {},
+    lastRegion = idx();
+  if (prior) {
+    manual = {
+      org: prior.org || "",
+      interaction: prior.interaction || "",
+      feedback: prior.feedback || "",
+    };
+    const old = suggest52(db[idx()], prior.text);
+    for (const k of new Set([...old.topics, ...(prior.routes || [])]))
+      if (old.topics.includes(k) !== (prior.routes || []).includes(k))
+        switches[k] = (prior.routes || []).includes(k);
+  }
+  function get() {
+    const b = db[idx()],
+      guess = suggest52(b, input.value);
+    const org = manual.org ?? guess.org,
+      enabled = !!b.orgs.find((o) => o.id === org);
+    return {
+      org: enabled ? org : "",
+      interaction: manual.interaction ?? guess.interaction,
+      feedback: manual.feedback ?? guess.feedback,
+      routes: enabled
+        ? Object.keys(routeTitles).filter(
+            (k) => switches[k] ?? guess.topics.includes(k),
+          )
+        : [],
+      guess,
+    };
+  }
+  function chip(key, list, current, empty) {
+    return (
+      '<label class="chip52 ' +
+      (current ? "filled52" : "") +
+      '"><span>' +
+      esc(list.find(([k]) => k === current)?.[1] || empty) +
+      ' ▾</span><select aria-label="' +
+      esc(empty) +
+      '" data-sel="' +
+      key +
+      '"><option value="">' +
+      esc(empty) +
+      "</option>" +
+      list
+        .map(
+          ([k, t]) =>
+            '<option value="' +
+            esc(k) +
+            '" ' +
+            (k === current ? "selected" : "") +
+            ">" +
+            esc(t) +
+            "</option>",
+        )
+        .join("") +
+      "</select></label>"
+    );
+  }
+  function paint() {
+    const b = db[idx()],
+      a = get(),
+      g = a.guess;
+    const labels = (list) => list.map((x) => [x, x]);
+    const orgs = b.orgs
+      .slice()
+      .sort((a, b) => a.ngo.localeCompare(b.ngo))
+      .map((o) => [o.id, o.ngo]);
+    host.innerHTML =
+      chip(
+        "org",
+        orgs,
+        a.org,
+        g.ambiguous ? "Choose one NGO" : "General only",
+      ) +
+      (a.org
+        ? chip(
+            "interaction",
+            labels([
+              "Founder conversation",
+              "School head",
+              "Phone call",
+              "Meeting",
+              "Field visit",
+            ]),
+            a.interaction,
+            "Interaction",
+          ) +
+          chip(
+            "feedback",
+            labels([
+              "Ration quality",
+              "Meal quality",
+              "Delivery",
+              "Feedback",
+              "Best practices",
+            ]),
+            a.feedback,
+            "Feedback type",
+          ) +
+          Object.entries(routeTitles)
+            .filter(([k]) => g.topics.includes(k) || switches[k] !== undefined)
+            .map(
+              ([k, title]) =>
+                '<button type="button" class="chip52" aria-pressed="' +
+                a.routes.includes(k) +
+                '" data-link="' +
+                k +
+                '">' +
+                (a.routes.includes(k) ? "✓ " : "") +
+                (k === "feedback" && g.request ? "Supplier request" : title) +
+                "</button>",
+            )
+            .join("") +
+          chip(
+            "more",
+            Object.entries(routeTitles).filter(([k]) => !a.routes.includes(k)),
+            "",
+            "Operations",
+          )
+        : "");
+  }
+  host.onchange = (e) => {
+    const k = e.target.dataset.sel;
+    if (!k) return;
+    if (k === "more") {
+      if (e.target.value) switches[e.target.value] = true;
+    } else manual[k] = e.target.value;
+    paint();
+  };
+  host.onclick = (e) => {
+    const k = e.target.dataset.link;
+    if (k) {
+      switches[k] = !get().routes.includes(k);
+      paint();
+    }
+  };
+  input.addEventListener("input", paint);
+  function reset() {
+    manual = {};
+    switches = {};
+    lastRegion = idx();
+    paint();
+  }
+  paint();
+  return { get, reset, paint };
+}
+function linkQuick(b, n, a) {
+  const prev = b.orgs.find((o) => o.id === n.org);
+  if (prev) {
+    const h = prev.history.find((h) => h.quickId === n.id);
+    if (h && a?.org !== prev.id) routeWork(b, prev, h, true);
+    prev.history = prev.history.filter((h) => h.quickId !== n.id);
+  }
+  if (!a) return;
+  const o = b.orgs.find((o) => o.id === a.org);
+  Object.assign(n, {
+    org: o?.id || "",
+    interaction: o ? a.interaction : "",
+    feedback: o ? a.feedback : "",
+    routes: o ? a.routes : [],
+    quick: true,
+  });
+  if (!o) return;
+  const h = {
+    id: n.id,
+    quickId: n.id,
+    text: n.text,
+    d: n.d,
+    by: n.by || viewer,
+    kind:
+      n.feedback === "Best practices"
+        ? "Best practices"
+        : n.feedback
+          ? "Feedback"
+          : n.interaction
+            ? "Leadership interaction"
+            : "Note",
+    interaction: n.interaction,
+    feedback: n.feedback,
+    routes: n.routes,
+  };
+  o.history.unshift(h);
+  routeWork(b, o, h);
+  remember52(db.indexOf(b), o.id);
+}
+function photo52(n) {
+  return typeof n?.photo === "string" &&
+    /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(n.photo)
+    ? '<img class="snap52" loading="lazy" alt="Photo attached to note" src="' +
+        n.photo +
+        '">'
+    : "";
+}
+function noteExtras52(b, n) {
+  return (
+    '<small class="meta52">' +
+    esc(
+      [
+        b.orgs.find((o) => o.id === n.org)?.ngo,
+        n.interaction,
+        n.feedback,
+        ...(Array.isArray(n.routes) ? n.routes : []).map((k) => routeTitles[k]),
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    ) +
+    "</small>" +
+    photo52(n)
+  );
+}
+function photoInput52(host, send, initial = "") {
+  let data = initial,
+    busy = false;
+  host.innerHTML = '<input type="file" accept="image/*" hidden><div></div>';
+  const file = host.querySelector("input"),
+    display = host.lastElementChild;
+  function draw() {
+    display.innerHTML = data
+      ? photo52({ photo: data }) + '<button type="button">Remove photo</button>'
+      : "";
+    if (data)
+      display.querySelector("button").onclick = () => {
+        data = "";
+        draw();
+      };
+  }
+  draw();
+  file.onchange = async () => {
+    const f = file.files[0];
+    if (!f) return;
+    file.value = "";
+    if (
+      !confirm(
+        "Photos are shared with anyone who can open this region. Only add a photo you have permission to share, without identifiable children or personal details.",
+      )
+    )
+      return;
+    busy = send.disabled = true;
+    let bitmap;
+    try {
+      bitmap = await createImageBitmap(f);
+      const c = document.createElement("canvas");
+      for (let edge = 900; edge >= 200; edge = Math.floor(edge * 0.77)) {
+        const scale = Math.min(1, edge / Math.max(bitmap.width, bitmap.height));
+        c.width = Math.max(1, Math.round(bitmap.width * scale));
+        c.height = Math.max(1, Math.round(bitmap.height * scale));
+        c.getContext("2d").drawImage(bitmap, 0, 0, c.width, c.height);
+        const jpg = c.toDataURL("image/jpeg", 0.72);
+        if (jpg.length <= 65000 && jpg.startsWith("data:image/jpeg;base64,")) {
+          data = jpg;
+          draw();
+          return;
+        }
+      }
+      throw Error();
+    } catch {
+      alert("Couldn’t prepare that photo. Try a smaller JPEG or PNG.");
+    } finally {
+      bitmap?.close();
+      busy = send.disabled = false;
+    }
+  };
+  return {
+    open: () => file.click(),
+    get: () => data,
+    busy: () => busy,
+    reset: () => {
+      data = "";
+      draw();
+    },
+  };
+}
+function editQuick52(i, id) {
+  const b = db[i],
+    n = b.notes.find((n) => n.id === id);
+  if (!n) return;
+  form(
+    "Edit note",
+    field("title", "Title", n.title, "text", false) +
+      field("text", "Note", n.text, "area") +
+      '<div id="chips52"></div><div id="photo52"></div>' +
+      btn(
+        "Attach photo",
+        "document.querySelector('#photo52 input').click()",
+        "light",
+      ),
+    (z) => {
+      if (!z.text || pic.busy()) return false;
+      Object.assign(n, { title: z.title, text: z.text, photo: pic.get() });
+      linkQuick(b, n, ctl.get());
+    },
+    () => {
+      linkQuick(b, n, null);
+      b.notes = b.notes.filter((x) => x.id !== id);
+    },
+  );
+  const ctl = quickControls($("chips52"), $("edit").elements.text, () => i, n),
+    pic = photoInput52($("photo52"), $("edit").querySelector(".rose"), n.photo);
+}
+function recent52(i) {
+  try {
+    return JSON.parse(
+      localStorage.getItem("dfp-recent-" + viewer + "-" + i) || "[]",
+    )
+      .map((id) => db[i].orgs.find((o) => o.id === id))
+      .filter(Boolean)
+      .slice(0, 3);
+  } catch {
+    return [];
+  }
+}
+function remember52(i, id) {
+  if (!db[i]?.orgs.some((o) => o.id === id)) return;
+  try {
+    localStorage.setItem(
+      "dfp-recent-" + viewer + "-" + i,
+      JSON.stringify(
+        [
+          id,
+          ...recent52(i)
+            .map((o) => o.id)
+            .filter((x) => x !== id),
+        ].slice(0, 3),
+      ),
+    );
+  } catch {}
+}
+function strip52(orgs) {
+  const a = recent52(r).filter((o) => orgs.includes(o));
+  return a.length && !filter
+    ? '<div class="recent52"><small>Recent</small>' +
+        a.map((o) => btn(esc(o.ngo), "story52('" + o.id + "')")).join("") +
+        "</div>"
+    : "";
+}
+function story52(id) {
+  const b = D(),
+    o = b.orgs.find((o) => o.id === id);
+  if (!o) return;
+  remember52(r, id);
+  const items = [],
+    add = (date, title, text, pic = "", sort = 0) => {
+      if (date && text) items.push({ date, title, text, pic, sort });
+    };
+  for (const c of [o, ...childrenOf(o)])
+    for (const h of c.history) {
+      const n = h.quickId && b.notes.find((n) => n.id === h.quickId);
+      add(
+        new Date(h.d + 19800000).toISOString().slice(0, 10),
+        [c !== o ? c.name : "", h.interaction, h.feedback || h.kind || "Note"]
+          .filter(Boolean)
+          .join(" · "),
+        h.text,
+        photo52(n || h),
+        h.d,
+      );
+    }
+  for (const t of o.visits || []) {
+    add(
+      t.date,
+      ["Field visit", t.by, t.centre].filter(Boolean).join(" · "),
+      t.note || "Visit recorded",
+      photo52(t),
+    );
+    if (t.acted) add(t.acted, "Follow-up", t.outcome || "Marked as acted on");
+  }
+  for (const x of b.events || [])
+    if (x.org === id)
+      add(x.date, x.title || "Event", x.context || x.text || x.title);
+  for (const x of b.vendors || [])
+    if ((x.link === id || (!x.link && x.ngo === o.ngo)) && !x.noteSource)
+      add(x.date, "Vendor feedback · " + x.vendor, x.feedback);
+  for (const x of b.logs || [])
+    if (x.link === id && !x.noteSource)
+      add(
+        x.date || x.submitted,
+        kinds[x.kind]?.[0] || "Operations",
+        x.follow || x.reason || x.title || x.text || x.notes,
+      );
+  items.sort((a, b) => b.date.localeCompare(a.date) || b.sort - a.sort);
+  const kids = childrenOf(o);
+  pop(
+    o.ngo,
+    '<div class="story52"><small>' +
+      esc([o.pm, o.state, o.vendor].filter(Boolean).join(" · ")) +
+      '</small><div class="storyActions">' +
+      btn("Context & notes", "historyOf('" + id + "')", "rose") +
+      btn("Visit", "visitForm(" + r + ",'" + id + "')", "light") +
+      btn("Edit", "profile('" + id + "')", "light") +
+      "</div>" +
+      (kids.length
+        ? "<details open><summary>" +
+          kids.length +
+          " centre" +
+          (kids.length > 1 ? "s" : "") +
+          "</summary>" +
+          kids
+            .map((c) => btn(esc(c.name), "historyOf('" + c.id + "')", "branch"))
+            .join("") +
+          "</details>"
+        : "") +
+      "<h3>Partnership history</h3>" +
+      (items
+        .map(
+          (x) =>
+            "<article><small>" +
+            esc(x.date + " · " + x.title) +
+            '</small><p class="body">' +
+            esc(x.text) +
+            "</p>" +
+            x.pic +
+            "</article>",
+        )
+        .join("") ||
+        '<p class="soft">Your first note or visit will appear here.</p>') +
+      "</div>",
+  );
+  modal.scrollTop = 0;
+}
+function shortcuts52(f) {
+  const panel = f.due.closest(".priorityDeadlineFields"),
+    bar = document.createElement("div");
+  bar.className = "short52";
+  panel.before(bar);
+  const today = istToday(),
+    friday = addDays(today, (5 - new Date(today).getUTCDay() + 7) % 7 || 7);
+  for (const [label, date, time] of [
+    ["Today, 5 pm", today, "17:00"],
+    ["Tomorrow", addDays(today, 1), ""],
+    ["Friday", friday, ""],
+    ["Custom"],
+  ]) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = label;
+    if (time && clockIST(Date.now()).slice(11) >= "17:00") {
+      b.textContent = "Today";
+      timeFallback();
+    }
+    function timeFallback() {
+      b.dataset.untimed = "1";
+    }
+    b.onclick = () => {
+      if (!date) {
+        f.due.focus();
+        try {
+          f.due.showPicker();
+        } catch {}
+        return;
+      }
+      f.due.value = date;
+      f.due.dispatchEvent(new Event("change"));
+      f.dueTime.value = b.dataset.untimed ? "" : time;
+      f.dueTime.dispatchEvent(new Event("change"));
+      for (const btn of bar.children)
+        btn.classList.toggle("selected52", btn === b);
+    };
+    bar.append(b);
+  }
+  panel.addEventListener("input", () =>
+    bar.querySelector(".selected52")?.classList.remove("selected52"),
+  );
+}
+let origin52,
+  anchor52,
+  flashState52 = "";
+document.addEventListener(
+  "click",
+  (e) => {
+    const b = e.target.closest("button,input,select,summary");
+    if (b) {
+      origin52 = { rect: b.getBoundingClientRect(), at: Date.now() };
+      const row = b.closest("[data-org52],[data-pid],tr,.entry");
+      if (row) anchor52 = row.dataset.org52 || row.dataset.pid || row.id || "";
+    }
+  },
+  true,
+);
+function morph52(el) {
+  if (still() || !el) return;
+  const a = origin52?.rect,
+    b = el.getBoundingClientRect(),
+    from = a && Date.now() - origin52.at < 500 && a.width && a.height;
+  el.animate(
+    [
+      {
+        opacity: 0.4,
+        transform: from
+          ? "translate(" +
+            (a.left + a.width / 2 - (b.left + b.width / 2)) +
+            "px," +
+            (a.top + a.height / 2 - (b.top + b.height / 2)) +
+            "px) scale(.38,.25)"
+          : "translateY(28px) scale(.97)",
+      },
+      { opacity: 1, transform: "none" },
+    ],
+    {
+      duration: el === modal ? 350 : 200,
+      easing: "cubic-bezier(.21,.88,.25,1)",
+    },
+  );
+}
+function tick52() {
+  const node =
+    anchor52 &&
+    [...document.querySelectorAll("[data-org52],[data-pid],.entry")].find((n) =>
+      [n.dataset.org52, n.dataset.pid, n.id].includes(anchor52),
+    );
+  const rect = node?.getBoundingClientRect() || origin52?.rect;
+  if (!rect || modal.open || document.hidden) return;
+  const t = document.createElement("span");
+  t.className = "tick52";
+  t.textContent = "✓";
+  t.setAttribute("aria-label", "Saved");
+  t.setAttribute("role", "status");
+  t.style.left =
+    Math.max(12, Math.min(innerWidth - 42, rect.right - 30)) + "px";
+  t.style.top = Math.max(12, Math.min(innerHeight - 90, rect.top + 6)) + "px";
+  document.body.append(t);
+  setTimeout(() => t.remove(), 1150);
+}
+function count52() {
+  const node =
+    $("todayCount")?.querySelector(".fraction") ||
+    document.querySelector(".passport strong");
+  if (!node) return;
+  const key = viewer + ":" + r + ":" + v + ":" + person;
+  const text = node.textContent,
+    old = count52[key];
+  count52[key] = text;
+  if (!still() && old && old !== text) {
+    const a = old.match(/\d+/g),
+      b = text.match(/\d+/g);
+    if (!a || !b || a.length !== b.length) return;
+    const start = performance.now();
+    function frame(time) {
+      if (!node.isConnected) return;
+      const p = Math.min(1, (time - start) / 220);
+      let i = 0;
+      node.innerText = text.replace(/\d+/g, () => {
+        let j = i++;
+        return Math.round(+a[j] + (b[j] - a[j]) * p);
+      });
+      if (p < 1) requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+}
+function animatedFilter52(update) {
+  if (still()) return update();
+  const targets = () =>
+    [
+      ...document.querySelectorAll("#page tbody tr:not(.kid),#results .result"),
+    ].filter((n) => {
+      const b = n.getBoundingClientRect();
+      return b.bottom > 0 && b.top < innerHeight;
+    });
+  const key = (n) =>
+    n.dataset.org52 || n.getAttribute("onclick") || n.innerText;
+  const old = new Map(
+    targets().map((n) => [key(n), { n, b: n.getBoundingClientRect() }]),
+  );
+  update();
+  for (const n of targets()) {
+    const prev = old.get(key(n));
+    old.delete(key(n));
+    if (!prev) {
+      reveal(n);
+      continue;
+    }
+    const dy = prev.b.top - n.getBoundingClientRect().top;
+    if (dy)
+      n.animate(
+        [
+          {
+            transform:
+              "translateY(" + Math.max(-100, Math.min(100, dy)) + "px)",
+          },
+          { transform: "translateY(0)" },
+        ],
+        { duration: 200, easing: "ease-out" },
+      );
+  }
+  for (const { n, b } of [...old.values()].slice(0, 8)) {
+    if (n.isConnected || (n.querySelector(".secret") && revealed)) continue;
+    const ghost = n.cloneNode(true);
+    ghost.inert = true;
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.style.cssText =
+      "position:fixed;pointer-events:none;z-index:8;overflow:hidden;left:" +
+      b.left +
+      "px;top:" +
+      b.top +
+      "px;width:" +
+      b.width +
+      "px;height:" +
+      b.height +
+      "px";
+    (modal.open ? modal : document.body).append(ghost);
+    ghost.animate(
+      [{ opacity: 0.35 }, { opacity: 0, transform: "translateY(-5px)" }],
+      { duration: 110 },
+    ).onfinish = () => ghost.remove();
+  }
+}
+function mobile52() {
+  const small = () => matchMedia("(max-width:760px)").matches;
+  let drag,
+    pull,
+    busy = false;
+  modal.addEventListener("pointerdown", (e) => {
+    if (
+      !small() ||
+      !e.target.closest("#modal > .line:first-child") ||
+      e.target.closest("button")
+    )
+      return;
+    drag = { y: e.clientY, id: e.pointerId };
+    modal.setPointerCapture(e.pointerId);
+  });
+  modal.addEventListener("pointermove", (e) => {
+    if (drag && drag.id === e.pointerId) {
+      const d = Math.max(0, e.clientY - drag.y);
+      modal.style.translate = "0 " + d + "px";
+    }
+  });
+  function end(e) {
+    if (!drag) return;
+    const y = e.clientY - drag.y;
+    drag = null;
+    modal.style.translate = "";
+    if (e.type === "pointerup" && y > 90) {
+      if (
+        modal.dataset.changed === "1" &&
+        !confirm("Discard these unsaved changes?")
+      )
+        return;
+      modal.close();
+    }
+  }
+  modal.addEventListener("pointerup", end);
+  modal.addEventListener("pointercancel", end);
+  modal.addEventListener("input", () => (modal.dataset.changed = "1"));
+  modal.addEventListener("close", () => {
+    modal.style.translate = "";
+    drag = null;
+    fit();
+  });
+  const vv = window.visualViewport;
+  function fit() {
+    const keyboard =
+      small() && vv && innerHeight - vv.height > 120 && vv.scale < 1.1;
+    document.body.classList.toggle("keyboard52", !!keyboard);
+    if (!small() || !vv) return;
+    document.documentElement.style.setProperty(
+      "--lift52",
+      Math.max(0, innerHeight - vv.height - vv.offsetTop) + "px",
+    );
+    document.documentElement.style.setProperty("--vh52", vv.height + "px");
+    if (keyboard && document.activeElement?.closest("#capture"))
+      $("capture").scrollIntoView({ block: "nearest" });
+  }
+  vv?.addEventListener("resize", fit);
+  vv?.addEventListener("scroll", fit);
+  fit();
+  const banner = document.createElement("div");
+  banner.id = "pull52";
+  banner.innerHTML = '<img alt="Refresh" src="./india.svg">';
+  document.body.append(banner);
+  document.addEventListener(
+    "touchstart",
+    (e) => {
+      pull = null;
+      if (
+        !small() ||
+        busy ||
+        !db ||
+        modal.open ||
+        scrollY > 0 ||
+        e.touches.length !== 1 ||
+        e.target.closest("textarea,input,select,dialog,.gridWrap")
+      )
+        return;
+      pull = { y: e.touches[0].clientY, x: e.touches[0].clientX, d: 0 };
+    },
+    { passive: true },
+  );
+  document.addEventListener(
+    "touchmove",
+    (e) => {
+      if (!pull) return;
+      const t = e.touches[0],
+        dy = t.clientY - pull.y;
+      if (
+        e.touches.length !== 1 ||
+        scrollY > 0 ||
+        Math.abs(t.clientX - pull.x) > Math.abs(dy) ||
+        dy < 0
+      ) {
+        pull = null;
+        banner.style.translate = "";
+        return;
+      }
+      if (dy > 8 && e.cancelable) e.preventDefault();
+      pull.d = dy;
+      banner.style.translate = "0 " + Math.min(90, dy * 0.75) + "px";
+      banner.classList.toggle("ready52", dy >= 100);
+    },
+    { passive: false },
+  );
+  async function finish(e) {
+    if (!pull) return;
+    const start = pull.d >= 100 && e.type === "touchend";
+    pull = null;
+    try {
+      if (start) {
+        busy = true;
+        banner.classList.add("busy52");
+        await refreshData();
+      }
+    } finally {
+      busy = false;
+      banner.style.translate = "";
+      banner.className = "";
+    }
+  }
+  document.addEventListener("touchend", finish);
+  document.addEventListener("touchcancel", finish);
+}
+function pulseState52(svg, state) {
+  const normState = (s) =>
+    norm(s || "")
+      .replace("pondicherry", "puducherry")
+      .replace(" & ", " and ");
+  for (const p of svg.querySelectorAll("path"))
+    if (
+      normState(p.querySelector("title")?.textContent) === normState(state) &&
+      state
+    ) {
+      if (!still())
+        p.animate(
+          [{ fill: "#ffb6c3" }, { fill: "#a10f34" }, { fill: "#ffb6c3" }],
+          { iterations: 2, duration: 670 },
+        );
+    }
+}
+async function visitFlash52(state) {
+  if (!state) return;
+  flashState52 = state;
+  await pending;
+  if (failure) return;
+  try {
+    const xml = await (await fetch("./india.svg")).text(),
+      svg = new DOMParser().parseFromString(
+        xml,
+        "image/svg+xml",
+      ).documentElement;
+    const spot = document.createElement("button");
+    spot.className = "flash52";
+    spot.title = "Open visit map";
+    spot.setAttribute(
+      "aria-label",
+      "Visit recorded in " + state + ". Open map",
+    );
+    spot.onclick = () => {
+      spot.remove();
+      livingMap();
+    };
+    spot.append(document.importNode(svg, true));
+    document.body.append(spot);
+    pulseState52(spot, state);
+    setTimeout(() => spot.remove(), 2400);
+  } catch {}
+}
+mobile52();
 
 boot();

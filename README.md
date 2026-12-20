@@ -1,5 +1,27 @@
 # DFP South and West
 
+## 5.3 · Context and notes
+
+Tap Context or Notes in the NGO directory to open both together. Context holds the background. New note starts empty each time and adds a dated entry. Either field can be saved independently. Edit NGO also has a small optional note field. The NGO name opens history with shortcuts to Context & notes and Visit. The existing Notes shortcut still opens General notes.
+
+NGO context, dated notes and visit reports can suggest links to Operations, including supplier requests. Tap a suggested chip to exclude it before saving. The voice button in the combined editor targets the new note. Notes and visits can include one optional compressed photo each. Only upload non-sensitive photos approved for sharing with anyone who can open the region.
+
+Upgrade from 5.1 or 5.2 by replacing the files in the repository root, including api/ and lib/. Keep the same Vercel environment and Supabase project. No migration or SQL changes are needed.
+## 5.2 · Quick log and mobile interactions
+
+Upgrading from 5.1? Extract this ZIP. Copy its contents into the existing repository root, including api/ and lib/. Keep the current Vercel project, environment variables and Supabase database. No new setup query, reset or migration is needed. Check the production URL after deployment.
+
+Open Notes and type an NGO or centre name with an update. Check the suggested chips before sending. Tap to correct the NGO, interaction, feedback type or Operations links. If names overlap, choose the intended NGO. General only keeps a note outside NGO history. Matching uses local rules and adds no Claude calls. Supplier requests appear under vendor feedback. Edit the original note to correct linked entries.
+
+Tap an NGO name for dated partnership history. The last three NGOs are remembered for this viewer and region on this device. Save a field visit with a known state to highlight it on the map. Choose a priority shortcut or enter a custom date and time in IST. After 5 pm, Today defaults to an untimed deadline.
+
+Photos are optional. Notes can include one compressed image, stored with the shared region. Anyone with regional access can view it. Only upload approved non-sensitive photos without identifiable children. Use sparingly as they increase regional sync size. The full JSON export includes photos. CSV indicates their presence. Keep high-resolution originals separately.
+
+Motion respects reduced-motion preferences. Vibration, keyboard resizing and gestures depend on the browser and device. Regular tap controls remain available.
+## 5.1 · Priority deadlines
+
+Priority forms now accept an optional time alongside the due date. Times are India Standard Time (IST). Untimed deadlines remain due through the end of the selected day; no date means no overdue status. Pending priorities automatically move into the understated Overdue section when their deadline arrives, including on an already-open priorities screen (checked every 15 seconds and when returning to the tab). Marking an item complete removes it from Overdue. Combined can set and edit assignment deadlines; PMs can set their own priorities and complete assigned ones, but cannot change assignment deadlines. Deadline changes are included in the database and full analysis export. Ask DFP evidence includes times and overdue status without extra scheduled AI requests. No push notification or background alert is sent. Existing dates and all Supabase data are preserved. Deploy the updated source files to the same Vercel project with the existing environment variables; no SQL setup or data migration is needed.
+
 ## 5.0 · Move to Supabase
 
 This release changes the storage backend without changing daily workflows. A dedicated Supabase project on the Free plan is sufficient for an initial trial. Keep the original private Blob store intact as a rollback reference until the transfer is verified.

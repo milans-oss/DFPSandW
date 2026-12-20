@@ -41,6 +41,29 @@ const blank = () => ({
 });
 const safe = (x) => typeof x === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(x);
 const str = (x) => typeof x === "string";
+const validDueTime = (x) => str(x) && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(x);
+function priorityLate(x, at = Date.now()) {
+  if (x.completed || !x.due) return false;
+  const local = new Date(at + 19800000).toISOString().slice(0, 16);
+  return (
+    x.due < local.slice(0, 10) ||
+    (x.due === local.slice(0, 10) &&
+      validDueTime(x.dueTime) &&
+      local.slice(11, 16) >= x.dueTime)
+  );
+}
+const deadlineText = (p) =>
+  p.due + (p.dueTime ? " at " + p.dueTime + " IST" : "");
+
+function validPhoto53(x) {
+  return (
+    x.photo === undefined ||
+    x.photo === "" ||
+    (typeof x.photo === "string" &&
+      x.photo.length <= 65000 &&
+      /^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/.test(x.photo))
+  );
+}
 function valid(data, priv) {
   try {
     return (
@@ -65,6 +88,9 @@ function valid(data, priv) {
                 typeof x.assigned === "boolean" &&
                 str(x.text) &&
                 x.text.length <= 1200 &&
+                (x.dueTime === undefined ||
+                  x.dueTime === "" ||
+                  (!!x.due && validDueTime(x.dueTime))) &&
                 ["due", "created", "completed"].every(
                   (k) =>
                     str(x[k]) && (!x[k] || /^\d{4}-\d{2}-\d{2}$/.test(x[k])),
@@ -126,6 +152,16 @@ function valid(data, priv) {
           b.notes.every(
             (n) =>
               record(n) &&
+              (n.photo === undefined ||
+                n.photo === "" ||
+                (str(n.photo) &&
+                  n.photo.length <= 65000 &&
+                  /^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/.test(n.photo))) &&
+              (n.routes === undefined ||
+                (Array.isArray(n.routes) &&
+                  n.routes.every((k) =>
+                    ["feedback", "cost", "compliance", "bid"].includes(k),
+                  ))) &&
               str(n.text) &&
               str(n.title) &&
               Number.isInteger(n.p) &&
@@ -177,6 +213,7 @@ function valid(data, priv) {
                     c.visits.every(
                       (t) =>
                         record(t) &&
+                        validPhoto53(t) &&
                         (t.state === undefined || str(t.state)) &&
                         [
                           "date",
@@ -203,6 +240,7 @@ function valid(data, priv) {
                 c.history.every(
                   (h) =>
                     str(h.text) &&
+                    validPhoto53(h) &&
                     Number.isFinite(h.d) &&
                     (!h.kind || str(h.kind)),
                 ),
@@ -279,8 +317,19 @@ function changes(old, data) {
       for (const id of new Set([...a.keys(), ...z.keys()])) {
         let before = a.get(id),
           after = z.get(id);
-        if (JSON.stringify(before) !== JSON.stringify(after))
-          out.push({ label, before, after });
+        if (JSON.stringify(before) !== JSON.stringify(after)) {
+          const strip = (x) =>
+            key === "notes" && x?.photo
+              ? { ...x, photo: undefined, hasPhoto: true }
+              : x && (x.history || x.visits)
+                ? JSON.parse(
+                    JSON.stringify(x, (k, v) =>
+                      k === "photo" ? undefined : v,
+                    ),
+                  )
+                : x;
+          out.push({ label, before: strip(before), after: strip(after) });
+        }
       }
       if (
         key === "tasks" &&
@@ -493,7 +542,12 @@ function allowedPriorities(prev, next, pm) {
       return false;
     if (before.pm !== pm && JSON.stringify(before) !== JSON.stringify(x))
       return false;
-    if (before.assigned && (before.text !== x.text || before.due !== x.due))
+    if (
+      before.assigned &&
+      (before.text !== x.text ||
+        before.due !== x.due ||
+        (before.dueTime || "") !== (x.dueTime || ""))
+    )
       return false;
   }
   return old.every(
@@ -523,13 +577,13 @@ function recapEvidence(current, region, pm) {
       else if (!p.completed && (!p.due || p.due < next))
         add(
           lines,
-          (p.due && p.due < end
-            ? "Carried forward"
+          (priorityLate(p)
+            ? "Overdue, still open"
             : p.due
               ? "Coming up"
               : "Open, no date") +
             " " +
-            p.due +
+            deadlineText(p) +
             " · " +
             label,
         );
@@ -1055,9 +1109,17 @@ function evidence(data, region, q, mode) {
       add("Priority", p, [
         p.pm,
         p.text,
-        p.due && "Due " + p.due,
-        p.completed ? "Completed " + p.completed : "Open",
+        p.due && "Due " + deadlineText(p),
+        p.completed
+          ? "Completed " + p.completed
+          : priorityLate(p)
+            ? "Overdue, still open"
+            : "Open",
       ]);
+    count(
+      "Overdue priorities",
+      (b.priorities || []).filter((p) => priorityLate(p)).length,
+    );
     count("NGOs", b.orgs.length);
     count("Centres", b.centres.length);
     count(
@@ -1322,9 +1384,16 @@ async function askDFP(req, res, token) {
       recap
         ? JSON.stringify(["recap41", recapStage, dayIST(Date.now())])
         : JSON.stringify([
-            "ops4",
+            "ops51",
             dayIST(Date.now()),
             current.version,
+            current.data.flatMap((b, i) =>
+              region === "All regions" || region === ["South", "West"][i]
+                ? (b.priorities || [])
+                    .filter((p) => priorityLate(p))
+                    .map((p) => [i, p.id])
+                : [],
+            ),
             region,
             mode,
             q,
