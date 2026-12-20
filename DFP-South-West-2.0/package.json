@@ -1,0 +1,1 @@
+{"name":"dfp-notes","private":true,"type":"module","scripts":{"build":"node build.mjs"},"dependencies":{"@vercel/blob":"3.0.0","jose":"^6.1.0"}}
