@@ -61,22 +61,34 @@ const state = {},
   delivered = new Set();
 const book = () => (v === 2 ? vault[r] : D());
 async function api(op, body = {}) {
-  const res = await fetch("/api/workspace", {
-    method: "POST",
-    cache: "no-store",
-    headers: {
-      "content-type": "application/json",
-      authorization: "Bearer " + elevated,
-    },
-    body: JSON.stringify({ op, ...body }),
-  });
-  const x = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const err = Error(x.error || "Something went wrong. Reload the page.");
-    err.status = res.status;
-    throw err;
+  let page = {},
+    joined = "";
+  for (;;) {
+    const request = JSON.stringify({ op, ...body, ...page });
+    if (new Blob([request]).size > 4000000)
+      throw Error(
+        "This single batch is too large. Save or import smaller groups.",
+      );
+    const res = await fetch("/api/workspace", {
+      method: "POST",
+      cache: "no-store",
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer " + elevated,
+      },
+      body: request,
+    });
+    const x = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = Error(x.error || "Something went wrong. Reload the page.");
+      err.status = res.status;
+      throw err;
+    }
+    if (!x.__dfpPage) return x;
+    joined += x.part;
+    if (x.next === null) return JSON.parse(joined);
+    page = { offset: x.next, pageTag: x.tag };
   }
-  return x;
 }
 const teams = [
   ["Tanishq", "Oviya"],
@@ -176,7 +188,13 @@ async function enterSpace(pm) {
   r = homeRegion;
   scopeAll = admin;
   person = admin ? "" : pm;
-  await loadScope("shared");
+  try {
+    await loadScope("shared");
+  } catch (e) {
+    if (!admin || e.status !== 423) throw e;
+    await runMigration();
+    await loadScope("shared");
+  }
   if (admin) await loadScope("private");
   $("login").hidden = true;
   $("login").replaceChildren();
@@ -184,6 +202,51 @@ async function enterSpace(pm) {
   $("lock").textContent = viewer + " ↗";
   $("lock").title = "Switch profile";
   render();
+}
+async function runMigration() {
+  const info = await api("migrationPreview");
+  if (info.done) return;
+  const overview = info.regions
+    .map(
+      (x) =>
+        x.name +
+        ": " +
+        x.ngos +
+        " NGOs, " +
+        x.centres +
+        " centres, " +
+        x.notes +
+        " notes, " +
+        x.visits +
+        " visits",
+    )
+    .join("\n");
+  const warning =
+    "Move existing DFP records to Supabase?\n\n" +
+    overview +
+    "\nPrivate notes: " +
+    info.privateNotes +
+    "\nRetained edits: " +
+    (info.sharedEdits + info.privateEdits) +
+    "\nAI usage days: " +
+    info.aiDays +
+    "\n\nStop editing in older deployments first. Original Blob files will not be deleted.";
+  let empty = false;
+  if (!info.present.shared) {
+    empty =
+      prompt(
+        "No shared Blob was found. If you have any existing data, CANCEL and check the Vercel store connection. Only type START EMPTY if there really is no shared data.",
+      ) === "START EMPTY";
+    if (!empty)
+      throw Error("Migration cancelled. Check the old Blob connection.");
+  }
+  if (!confirm(warning))
+    throw Error("Migration cancelled. Sign in to Combined when ready.");
+  const result = await api("migrate", { fingerprint: info.fingerprint, empty });
+  if (!result.done) throw Error("Migration not completed. Try Combined again.");
+  alert(
+    "Supabase is ready. Compare the old totals and check contacts, private notes and AI usage before sharing.",
+  );
 }
 async function signOut() {
   await pending;
@@ -222,31 +285,6 @@ function shortDay(s) {
     timeZone: "UTC",
   });
 }
-function editGoal() {
-  if (!admin) return;
-  form(
-    "Our immediate goal",
-    field(
-      "goal",
-      "What are we working towards this week?",
-      db[personal() ? 0 : r].goal || "",
-      "area",
-      false,
-    ) +
-      (scopeAll
-        ? pick("region", "Apply to", ["Both regions", "South", "West"])
-        : ""),
-    (x) => {
-      if (x.goal.length > 600) {
-        alert("Keep the goal under 600 characters.");
-        return false;
-      }
-      for (const i of rangeTeam())
-        if (!scopeAll || x.region === "Both regions" || regions[i] === x.region)
-          db[i].goal = x.goal;
-    },
-  );
-}
 function addFocus(text, pm, due) {
   const i = teams.findIndex((t) => t.includes(pm));
   if (i < 0 || !onTeam(i) || (!admin && pm !== viewer) || !text.trim())
@@ -265,8 +303,21 @@ function addFocus(text, pm, due) {
 function changeFocus(i, id) {
   const x = db[i].priorities.find((t) => t.id === id);
   if (!admin && x.pm !== viewer) return;
+  const prev =
+    document.querySelector(".dayMeter i")?.getBoundingClientRect().width || 0;
   x.completed = x.completed ? "" : istToday();
   render();
+  const meter = document.querySelector(".dayMeter i");
+  if (meter && !still())
+    meter.animate([{ width: prev + "px" }, { width: meter.style.width }], {
+      duration: 300,
+      easing: "ease-out",
+    });
+  if (x.completed) {
+    notify("Completed · " + x.text.slice(0, 55));
+    if (!still()) navigator.vibrate?.(10);
+  }
+  reveal(document.querySelector('[data-pid="' + id + '"]'));
 }
 function focusEdit(i, id) {
   const x = id && db[i].priorities.find((t) => t.id === id);
@@ -315,7 +366,9 @@ function focusLines(list) {
                 ? shortDay(date)
                 : "";
       return (
-        '<div class="priorityLine ' +
+        '<div data-pid="' +
+        x.id +
+        '" class="priorityLine ' +
         (x.completed ? "finished" : "") +
         '"><input type="checkbox" aria-label="Complete ' +
         esc(x.text) +
@@ -374,6 +427,87 @@ function showComposer() {
   f.classList.toggle("writing");
   if (f.classList.contains("writing")) f.elements.text.focus();
 }
+function teamIdeas() {
+  const ideas = rangeTeam()
+    .flatMap((i) =>
+      db[i].notes.filter((n) => n.p === -1 && n.idea).map((n) => ({ ...n, i })),
+    )
+    .sort((a, b) => b.d - a.d);
+  form(
+    "Team ideas",
+    field(
+      "text",
+      "What could we try with our NGO partners?",
+      "",
+      "area",
+      false,
+    ) +
+      (scopeAll
+        ? pick("region", "Share with", regions.slice(0, 2), regions[r])
+        : ""),
+    (z) => {
+      if (!z.text) return false;
+      const i = scopeAll ? regions.indexOf(z.region) : r;
+      db[i].notes.unshift({
+        id: uid(),
+        idea: true,
+        title: "Team idea · " + viewer,
+        p: -1,
+        d: Date.now(),
+        text: z.text,
+      });
+      notify("Added to " + regions[i] + " notes");
+    },
+  );
+  $("edit").elements.text.placeholder =
+    "Ask the cook what comes back on children’s plates and why.";
+  $("edit").querySelector(".actions .rose").textContent = "Share idea";
+  $("edit").insertAdjacentHTML(
+    "afterend",
+    ideas
+      .map(
+        (n) =>
+          '<div class="log"><small>' +
+          esc(n.title) +
+          " · " +
+          esc(regions[n.i]) +
+          " · " +
+          date(n.d) +
+          '</small><p class="body">' +
+          esc(n.text) +
+          "</p></div>",
+      )
+      .join(""),
+  );
+}
+function greetingFor(time, name) {
+  const hour = new Date(time + 19800000).getUTCHours();
+  const greeting =
+    hour < 5 || hour >= 21
+      ? "Good night"
+      : hour < 12
+        ? "Good morning"
+        : hour < 17
+          ? "Good afternoon"
+          : "Good evening";
+  return greeting + ", " + name + ".";
+}
+function refreshGreeting() {
+  const title = $("helloDFP");
+  if (!title || document.hidden) return;
+  title.textContent = greetingFor(Date.now(), admin ? "team" : viewer);
+  $("todayDFP").textContent = displayDay(istToday());
+}
+function displayDay(today) {
+  return new Date(today + "T12:00Z").toLocaleDateString("en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone: "UTC",
+  });
+}
+setInterval(refreshGreeting, 30000);
+document.addEventListener("visibilitychange", refreshGreeting);
 function focusHome() {
   const today = istToday(),
     week = monday(),
@@ -386,60 +520,30 @@ function focusHome() {
       .sort((a, b) => b.completed.localeCompare(a.completed));
   const now = open.filter((x) => !x.due || x.due <= today),
     later = open.filter((x) => x.due > today);
-  const goals = unique(rangeTeam().map((i) => db[i].goal));
-  const goal =
-    scopeAll && db[0].goal !== db[1].goal
-      ? rangeTeam()
-          .filter((i) => db[i].goal)
-          .map((i) => regions[i] + " · " + db[i].goal)
-          .join("\n")
-      : goals[0];
-  const h = new Date(Date.now() + 19800000).getUTCHours(),
-    greeting =
-      h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
-  const heading = admin
-    ? person
-      ? person + "’s priorities"
-      : scopeAll
-        ? "South & West"
-        : regions[r] + " priorities"
-    : greeting + ", " + viewer + ".";
+  const thisWeek = later.filter((x) => x.due < addDays(week, 7)),
+    future = later.filter((x) => x.due >= addDays(week, 7));
+  const finishedToday = completed.filter((x) => x.completed === today),
+    total = now.length + finishedToday.length;
+  const heading = greetingFor(Date.now(), admin ? "team" : viewer);
   $("bar").innerHTML = "";
   $("foot").textContent = "";
   $("page").innerHTML =
-    '<section class="focus"><div class="headFocus"><div><small>' +
-    new Date(today + "T12:00Z").toLocaleDateString("en-GB", {
-      weekday: "long",
-      day: "numeric",
-      month: "long",
-      timeZone: "UTC",
-    }) +
-    "</small><h2>" +
+    '<section class="focus"><div class="headFocus"><div><small id="todayDFP">' +
+    displayDay(today) +
+    '</small><h2 id="helloDFP">' +
     esc(heading) +
     "</h2></div>" +
     scopeSwitch() +
     "</div>" +
-    (personal() ? "" : '<div id="recapSlot"></div>') +
-    (goal || admin
-      ? '<div class="goal"><div><small>THIS WEEK’S FOCUS</small><p>' +
-        esc(goal || "What are we working towards this week?") +
-        "</p></div>" +
-        (admin ? btn(goal ? "Edit" : "Set goal", "editGoal()") : "") +
-        "</div>"
+    '<div class="headFocus"><h3>Today' +
+    (total
+      ? ' <small class="fraction">' +
+        finishedToday.length +
+        " of " +
+        total +
+        "</small>"
       : "") +
-    (personal()
-      ? ""
-      : '<div class="dailyBar">' +
-        btn("Our story", "openStory()") +
-        btn("Quick log", "quickLog()", "rose") +
-        "</div>" +
-        '<button class="todayLog" onclick="quickLog()">' +
-        icon('<path d="M4 20l1-5L17 3l4 4L9 19zM14 6l4 4"/>') +
-        "<span>What happened today?</span>" +
-        icon('<path d="M4 12h16m-6-6 6 6-6 6"/>') +
-        "</button>" +
-        passportBar()) +
-    '<div class="headFocus"><h3>Today</h3>' +
+    "</h3>" +
     (admin
       ? btn("Assign priority", "focusEdit(r)", "rose")
       : btn("Add priority", "showComposer()", "composerLink")) +
@@ -449,9 +553,24 @@ function focusHome() {
         today +
         '"><button class="rose">Add</button></form>'
       : "") +
+    (total
+      ? '<div class="dayMeter" role="progressbar" aria-label="Completed today" aria-valuenow="' +
+        finishedToday.length +
+        '" aria-valuemin="0" aria-valuemax="' +
+        total +
+        '"><i style="width:' +
+        (100 * finishedToday.length) / total +
+        '%"></i></div>'
+      : "") +
     focusLines(now) +
-    (!now.length ? '<p class="soft">Nothing due today.</p>' : "") +
-    (later.length ? "<h3>Coming up</h3>" + focusLines(later) : "") +
+    (!now.length
+      ? '<p class="soft">' +
+        (total ? "Everything for today is done." : "Nothing due today.") +
+        "</p>"
+      : "") +
+    (personal() ? "" : '<div id="recapSlot"></div>') +
+    (thisWeek.length ? "<h3>Later this week</h3>" + focusLines(thisWeek) : "") +
+    (future.length ? "<h3>Coming up</h3>" + focusLines(future) : "") +
     '<details class="doneFold" ' +
     (completed.length && completed.length <= 3 ? "open" : "") +
     "><summary>Completed this week <span>" +
@@ -459,11 +578,18 @@ function focusHome() {
     "</span></summary>" +
     focusLines(completed) +
     "</details>" +
+    (!personal()
+      ? '<div class="dailyBar">' +
+        btn("Field visit", "chooseVisit()", "light") +
+        btn("General notes", "quickLog()", "rose") +
+        "</div>"
+      : "") +
     (admin && scopeAll && !personal()
-      ? btn("Download all data", "allData()", "allData")
+      ? btn("Storage", "usage46()", "allData") +
+        btn("Download all data", "allData()", "allData")
       : "") +
     '<div class="focusLinks">' +
-    (scopeAll ? "" : btn("Notes", "go(r,10)")) +
+    (scopeAll ? "" : btn("All notes", "go(r,10)")) +
     "</div></section>";
   if ($("recapSlot")) showRecap();
   const capture = $("capture");
@@ -543,7 +669,7 @@ function showRecap(explicit = false) {
   if (t.copy && day - t.copy.day < 3) {
     openSummary = t.key;
     el.innerHTML =
-      '<div class="recapCard"><div class="recapTop"><strong>Recap · ' +
+      '<div class="recapCard"><div class="recapTop"><strong>A little recap · ' +
       esc(t.period) +
       "</strong>" +
       btn("Dismiss", "dismissSummary()") +
@@ -780,9 +906,10 @@ function adopt(target, merged) {
     const t = target[i];
     for (const k of Object.keys(t)) if (!(k in book)) delete t[k];
     for (const [k, value] of Object.entries(book))
-      if (Array.isArray(value) && Array.isArray(t[k]))
-        t[k].splice(0, t[k].length, ...value);
-      else t[k] = value;
+      if (Array.isArray(value) && Array.isArray(t[k])) {
+        t[k].length = 0;
+        for (const row of value) t[k].push(row);
+      } else t[k] = value;
   });
 }
 // Brings in changes saved elsewhere. Returns false if they clash with this tab's edits.
@@ -802,6 +929,53 @@ function statusLine() {
       : "Saved online";
   $("status").classList.toggle("late", !!failure);
 }
+// Send only changed items, so a growing archive does not enlarge ordinary saves.
+function workspacePatch(base, mine) {
+  const patch = [],
+    lists = new Set([
+      "notes",
+      "tasks",
+      "centres",
+      "orgs",
+      "schools",
+      "vendors",
+      "events",
+      "logs",
+      "priorities",
+    ]);
+  mine.forEach((b, i) => {
+    for (const k of new Set([...Object.keys(base[i]), ...Object.keys(b)])) {
+      const before = base[i][k],
+        after = b[k];
+      if (same(before, after)) continue;
+      if (after === undefined) {
+        patch.push({ i, k, remove: true });
+        continue;
+      }
+      if (
+        lists.has(k) &&
+        Array.isArray(after) &&
+        (before === undefined || Array.isArray(before)) &&
+        [...(before || []), ...after].every(
+          (x) => x && typeof x.id === "string",
+        )
+      ) {
+        const old = new Map((before || []).map((x) => [x.id, x])),
+          next = new Map(after.map((x) => [x.id, x]));
+        const oldOrder = [...old.keys()],
+          order = [...next.keys()];
+        patch.push({
+          i,
+          k,
+          up: after.filter((x) => !same(old.get(x.id), x)),
+          del: oldOrder.filter((id) => !next.has(id)),
+          ...(!same(oldOrder, order) ? { order } : {}),
+        });
+      } else patch.push({ i, k, value: after });
+    }
+  });
+  return patch;
+}
 // Sends this tab's latest data. If another tab or device saved first, merges
 // their changes in and tries again, so nobody has to copy and re-enter edits.
 async function push(scope, s) {
@@ -811,9 +985,9 @@ async function push(scope, s) {
     const body = JSON.stringify(live(scope));
     if (body === s.base) break;
     try {
-      const result = await api("save", {
+      const result = await api("patch", {
         scope,
-        data: JSON.parse(body),
+        patch: workspacePatch(JSON.parse(s.base), JSON.parse(body)),
         version: s.version,
       });
       s.version = result.version;
@@ -830,6 +1004,8 @@ async function push(scope, s) {
       merged = true;
     }
   }
+  if (scope === "shared" && $("toast").hidden && v !== 2 && !personal())
+    notify("✓ Saved");
   if (merged) {
     render();
     notify("Added changes saved on another device");
@@ -871,9 +1047,9 @@ async function catchUp() {
     for (const scope of vault ? ["shared", "private"] : ["shared"]) {
       const s = state[scope];
       if (!s) continue;
-      const latest = await api("read", { scope });
+      const latest = await api("read", { scope, ifVersion: s.version });
       if (seq !== session || state[scope] !== s || saving || failure) return;
-      if (latest.version === s.version) continue;
+      if (latest.unchanged || latest.version === s.version) continue;
       if (!absorb(scope, s, latest)) continue;
       s.queued = s.base;
       changed = true;
@@ -1045,6 +1221,10 @@ const D = () => (personal() ? vault?.[2] : db[r]),
     "</button>";
 function notify(t) {
   clearTimeout(timer);
+  $("toast").classList.toggle(
+    "saved",
+    t.startsWith("✓") || t.startsWith("Completed ·"),
+  );
   $("toast").textContent = t;
   $("toast").hidden = false;
   timer = setTimeout(() => ($("toast").hidden = true), 3300);
@@ -1245,6 +1425,7 @@ function quick() {
     title: "",
     p: v === 2 ? who[r] : -1,
     d: Date.now(),
+    by: viewer,
   };
   book().notes.unshift(n);
   draft[context()] = "";
@@ -1326,6 +1507,7 @@ function notes() {
     p = v === 2 ? who[r] : -1,
     list = b.notes.filter((n) => n.p === p);
   $("page").innerHTML =
+    (v === 10 ? btn("Team ideas", "teamIdeas()", "light") : "") +
     (v === 2
       ? '<div class="chips">' +
         b.people
@@ -1683,6 +1865,14 @@ function openVoice(target) {
         for (let j = 0; j < chan.length; j++)
           audio[j] += chan[j] / buf.numberOfChannels;
       }
+      if (!audio.some((sample) => Math.abs(sample) > 0.0001)) {
+        words.value = "";
+        words.oninput();
+        status.textContent =
+          "No speech detected. Check the microphone and try again.";
+        busy(false);
+        return;
+      }
       status.textContent = "Loading speech model…";
       if (!a.worker) {
         a.worker = new Worker("./speech/worker.js");
@@ -1721,6 +1911,7 @@ function openVoice(target) {
 }
 
 function pop(title, html) {
+  modal.classList.remove("field46");
   modal.innerHTML =
     '<div class="line"><h2>' +
     esc(title) +
@@ -1922,7 +2113,7 @@ function profile(id) {
       field("founder", "Head name", o?.founder?.name, "text", false) +
       field(
         "context",
-        "NGO context · story and background",
+        "NGO background",
         (o && entries(o, "Context")[0]?.text) ?? o?.founder?.text ?? "",
         "area",
         false,
@@ -2101,6 +2292,10 @@ function schoolEdit(id) {
       if (!best) {
         if (data.visit) data.scheduled = "Yes";
         if (data.stage === stages[2]) data.reached = "Yes";
+        if (old && old.stage !== data.stage)
+          requestAnimationFrame(() =>
+            reveal(document.querySelector(".pipeline tbody")),
+          );
         stage = stages.indexOf(data.stage);
       }
       if (old) Object.assign(old, data);
@@ -2600,6 +2795,7 @@ function elapsed(s) {
         (n > 0 ? " ago" : "");
 }
 function coverage() {
+  if (viewer && !personal() && v !== 2) return livingMap();
   pop(
     "South & West",
     '<img class="mapBig" src="./india.svg" alt="DFP coverage highlighted in red"><p>Andhra Pradesh · Goa · Gujarat · Karnataka · Kerala · Madhya Pradesh · Maharashtra · Rajasthan · Tamil Nadu · Telangana</p><p>Andaman and Nicobar Islands · Daman and Diu · Lakshadweep · Puducherry</p><small>Territory markers enlarged. Adapted from <a href="https://mapsvg.com/maps/india">MapSVG</a> via @svg-maps/india · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></small>',
@@ -2870,6 +3066,8 @@ function putTrack(b, k, input, old) {
     }
     const list = (b.vendors ??= []),
       x = list.find((t) => t.id === old?.id);
+    if (z.status === "Resolved" && x?.status !== "Resolved")
+      notify("✓ Vendor issue resolved");
     if (x) Object.assign(x, z, x.noteSource ? { managed: "yes" } : {});
     else
       list.push({
@@ -3276,6 +3474,11 @@ function changeTrack(i, f, val) {
   try {
     putTrack(D(), k, { ...x, [f]: val }, x);
     render();
+    reveal(
+      document.querySelectorAll(".dataGrid tbody tr")[
+        visible.findIndex((t) => t.id === x.id)
+      ],
+    );
   } catch (e) {
     alert(e.message);
     sheet();
@@ -3746,7 +3949,7 @@ const visitStatus = (t) =>
       : "";
 const hasFollow = (o) => (o.visits || []).some((t) => t.status === "Open");
 const visitText = (t) =>
-  [t.date, t.by, t.centre, t.note, visitStatus(t), t.outcome, t.acted]
+  [t.date, t.by, t.state, t.centre, t.note, visitStatus(t), t.outcome, t.acted]
     .filter(Boolean)
     .join(" · ");
 const fieldMark = icon(
@@ -3790,7 +3993,8 @@ function passportBar() {
       "journal()",
       "bookButton",
     ) +
-    btn("Log visit", "chooseVisit()", "visitPrimary") +
+    btn("Map", "livingMap()", "visitPrimary") +
+    btn("Visit", "chooseVisit()", "visitPrimary") +
     "</div>"
   );
 }
@@ -3801,9 +4005,10 @@ function chooseVisit() {
       a.o.ngo.localeCompare(b.o.ngo),
   );
   pop(
-    "Log a visit",
+    "Field visit",
     '<input id="visitFind" type="search" placeholder="Find an NGO or centre" aria-label="Find an NGO or centre"><div id="visitResults"></div>',
   );
+  modal.classList.add("field46");
   const q = $("visitFind");
   function draw() {
     const rows = all.filter(({ i, o }) =>
@@ -3858,7 +4063,7 @@ function visitForm(i, id, vid) {
     current = t?.status === "Acted" ? 2 : t?.status === "Open" ? 1 : 0;
   const who = t?.by || viewer;
   form(
-    t ? "Edit visit" : "Log visit",
+    t ? "Edit visit" : "Field visit",
     '<h3 class="visitName">' +
       esc(o.ngo) +
       "</h3>" +
@@ -3869,13 +4074,33 @@ function visitForm(i, id, vid) {
       (centres.length
         ? pick("centre", "Centre (optional)", ["", ...centres], t?.centre)
         : "") +
-      field(
-        "note",
-        "What did you hear? (optional)",
-        t?.note || "",
-        "area",
-        false,
+      field("state", "State", visitState(i, o, t || {}), "text", false).replace(
+        "<input ",
+        '<input list="mapStates" ',
       ) +
+      '<datalist id="mapStates">' +
+      options(
+        unique([
+          ...stateNames(),
+          "Andhra Pradesh",
+          "Karnataka",
+          "Tamil Nadu",
+          "Kerala",
+          "Telangana",
+          "Goa",
+          "Gujarat",
+          "Madhya Pradesh",
+          "Maharashtra",
+          "Rajasthan",
+          "Puducherry",
+          "Lakshadweep",
+          "Andaman and Nicobar Islands",
+          "Daman and Diu",
+        ]),
+      ) +
+      "</datalist>" +
+      fieldGuide() +
+      field("note", "Visit notes", t?.note || "", "area", false) +
       '<div class="visitToggle">' +
       opts
         .map(
@@ -3912,6 +4137,7 @@ function visitForm(i, id, vid) {
         date: z.date,
         by: z.by || who,
         centre: z.centre || "",
+        state: z.state,
         note: z.note,
         skipTopics: routes.skip(),
         status,
@@ -3922,6 +4148,7 @@ function visitForm(i, id, vid) {
       if (t) Object.assign(t, next);
       else (o.visits ??= []).unshift({ id: uid(), ...next });
       routeWork(db[i], o, t || o.visits[0]);
+      requestAnimationFrame(() => reveal(document.querySelector(".passport")));
       const stats = fieldStats();
       if (first || (status === "Acted" && current !== 2)) {
         const title = first
@@ -3947,6 +4174,16 @@ function visitForm(i, id, vid) {
   );
   const f = $("edit"),
     controls = f.elements;
+  modal.classList.add("field46");
+  f.querySelector(".actions .voiceBtn")?.remove();
+  controls.note.placeholder =
+    "What stood out? Write freely or insert a transcript.";
+  if (controls.centre)
+    controls.centre.onchange = () => {
+      controls.state.value = visitState(i, o, {
+        centre: controls.centre.value,
+      });
+    };
   const routes = routePreview(controls.note, t);
   controls.date.max = istToday();
   f.querySelector(".actions .rose").textContent = t
@@ -4013,10 +4250,6 @@ function visitHistory(i, id) {
   pop(
     o.ngo,
     '<div class="line"><h3>Visits</h3>' +
-      btn(
-        "Story",
-        "openStory(db[" + i + "].orgs.find(x=>x.id===\'" + id + "\').ngo)",
-      ) +
       btn("Log visit", "visitForm(" + i + ",'" + id + "')", "rose") +
       "</div>" +
       visitList(o)
@@ -4380,6 +4613,8 @@ function toggleOrg(id) {
   if (expanded.has(id)) expanded.delete(id);
   else expanded.add(id);
   sheet();
+  if (expanded.has(id))
+    document.querySelectorAll(".kid").forEach((el) => reveal(el));
 }
 function historyOf(id, kind = "Note") {
   const c = recordById(id);
@@ -4388,7 +4623,6 @@ function historyOf(id, kind = "Note") {
   pop(
     c.ngo + (child ? " · " + c.name : ""),
     '<div class="line sub">' +
-      btn("Story", "openStory(recordById('" + id + "').ngo)") +
       (child
         ? btn("Edit centre", "centre('" + id + "')")
         : btn("Edit NGO", "profile('" + id + "')") +
@@ -5226,6 +5460,7 @@ function askView() {
     working = true;
     answerData = null;
     askView();
+    $("ask").classList.add("busy");
     try {
       let device = localStorage.getItem("dfp-device") || crypto.randomUUID();
       localStorage.setItem("dfp-device", device);
@@ -5311,80 +5546,235 @@ function drawAnswer() {
 }
 
 function quickLog() {
-  const rows = partners().sort(
-    (a, b) =>
-      Number(b.o.pm === viewer) - Number(a.o.pm === viewer) ||
-      a.o.ngo.localeCompare(b.o.ngo),
-  );
-  const names = rows.map(
-    ({ i, o }) => o.ngo + (scopeAll ? " · " + regions[i] : ""),
-  );
-  form(
-    "Quick log",
-    field("text", "What happened?", "", "area") +
-      '<label>NGO (optional)<input type="search" name="place" list="quickOrgs" placeholder="Search by name" autocomplete="off"><datalist id="quickOrgs">' +
-      options(names) +
-      "</datalist></label>" +
+  pop(
+    "General notes",
+    '<form id="chatNote">' +
       (scopeAll
-        ? pick(
-            "region",
-            "Save unlinked notes in",
-            regions.slice(0, 2),
-            regions[r],
-          )
-        : "") +
-      '<div id="quickType" hidden>' +
-      pick(
-        "kind",
-        "Save as",
-        sections.filter((x) => x !== "Visit notes"),
-        "Note",
-      ) +
-      "</div>",
-    (z) => {
-      if (!z.text) return false;
-      if (z.place) {
-        const match = rows[names.findIndex((n) => norm(n) === norm(z.place))];
-        if (!match) {
-          const input = $("edit").elements.place;
-          input.setCustomValidity(
-            "Choose an NGO from the list or leave this blank.",
-          );
-          input.reportValidity();
-          return false;
-        }
-        match.o.history.unshift({
-          text: z.text,
-          d: Date.now(),
-          kind: z.kind,
-          skipTopics: routes.skip(),
-        });
-        routeWork(db[match.i], match.o, match.o.history[0]);
-      } else
-        db[z.region ? regions.indexOf(z.region) : r].notes.unshift({
-          id: uid(),
-          p: -1,
-          title: "",
-          text: z.text,
-          d: Date.now(),
-        });
-    },
+        ? pick("region", "Region", regions.slice(0, 2), regions[r])
+        : "<small>" + regions[r] + "</small>") +
+      '<div id="chatLines"></div><div class="composer46"><textarea rows="1" required name="text" aria-label="General note" placeholder="Write a note…"></textarea>' +
+      voiceBtn("chatNote") +
+      '<button class="rose" aria-label="Save note">' +
+      icon('<path d="M12 21V4M5 11l7-7 7 7"/>') +
+      '</button></div><small role="status" id="noteStatus"></small></form>',
   );
-  const ed = $("edit");
-  const routes = routePreview(
-    ed.elements.text,
-    null,
-    () => !!ed.elements.place.value,
-  );
-  ed.elements.text.placeholder = "A call, something you noticed, a small win…";
-  ed.elements.place.oninput = () => {
-    routes.paint();
-    ed.elements.place.setCustomValidity("");
-    $("quickType").hidden = !ed.elements.place.value;
-    if (scopeAll)
-      ed.elements.region.parentElement.hidden = !!ed.elements.place.value;
+  const f = $("chatNote"),
+    input = f.elements.text,
+    idx = () => (scopeAll ? regions.indexOf(f.elements.region.value) : r);
+  function show() {
+    const entries = db[idx()].notes
+      .filter((n) => n.p === -1)
+      .slice(0, 12)
+      .reverse();
+    $("chatLines").innerHTML =
+      entries
+        .map(
+          (n) =>
+            '<div class="bubble46"><small>' +
+            esc([n.by, date(n.d), clock(n.d)].filter(Boolean).join(" · ")) +
+            "</small><p>" +
+            esc(n.text) +
+            "</p></div>",
+        )
+        .join("") || '<p class="soft">No notes yet.</p>';
+    $("chatLines").scrollTop = $("chatLines").scrollHeight;
+  }
+  if (scopeAll) f.elements.region.onchange = show;
+  const voice = f.querySelector(".voiceBtn");
+  voice.innerHTML = mic;
+  voice.setAttribute("aria-label", "Voice note");
+  input.oninput = () => {
+    input.style.height = "auto";
+    input.style.height = Math.min(140, input.scrollHeight + 4) + "px";
   };
-  ed.querySelector(".actions .rose").textContent = "Save log";
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const text = input.value.trim();
+    if (!text || failure) {
+      if (failure) $("noteStatus").textContent = failure;
+      return;
+    }
+    db[idx()].notes.unshift({
+      id: uid(),
+      d: Date.now(),
+      by: viewer,
+      title: "",
+      p: -1,
+      text,
+    });
+    input.value = "";
+    input.oninput();
+    show();
+    reveal($("chatLines").lastElementChild);
+    render();
+    input.focus();
+    const label = $("noteStatus");
+    label.textContent = "Saving…";
+    await pending;
+    label.textContent = failure || "Saved to general notes";
+  };
+  input.onkeydown = (e) => {
+    if (
+      e.key === "Enter" &&
+      !e.shiftKey &&
+      !e.isComposing &&
+      innerWidth > 760
+    ) {
+      e.preventDefault();
+      f.requestSubmit();
+    }
+  };
+  show();
+  input.focus();
+}
+async function usage46() {
+  pop("Workspace storage", '<div id="used46">Checking saved records…</div>');
+  const target = $("used46");
+  try {
+    await pending;
+    const { usage } = await api("storage", { scope: "shared" });
+    target.innerHTML =
+      "<p><strong>Supabase PostgreSQL</strong></p>" +
+      usage
+        .map(
+          ({ name, used, history }) =>
+            '<div class="storage46"><strong>' +
+            esc(name) +
+            "</strong><p>" +
+            (used / 1e6).toFixed(3) +
+            " MB of saved records</p><small>" +
+            Math.ceil(history / 1000) +
+            " kB of retained edit history</small></div>",
+        )
+        .join("") +
+      "<p>Audio stays on your device. Only inserted transcripts are saved.</p>" +
+      "<small>These are approximate text sizes, not database disk usage. Check the Supabase dashboard for the actual plan quota and database size.</small>";
+  } catch (e) {
+    target.textContent = e.message;
+  }
+}
+const prompts46 = [
+  "Who is the founder, and what prompted them to start?",
+  "When did the NGO start?",
+  "Who does it serve?",
+  "What did you notice that you liked?",
+  "What would you copy if you started your own NGO?",
+  "What’s one thing that makes this NGO special?",
+];
+function fieldGuide() {
+  return (
+    '<div class="record46">' +
+    btn(
+      mic +
+        "<span>Record field notes<small>Up to 10 min per clip · Text only</small></span>",
+      "openVoice(\'edit\')",
+      "speak46",
+    ) +
+    '</div><details class="prompts46"><summary>Questions for the visit</summary>' +
+    prompts46.map((s, i) => btn(esc(s), "usePrompt(" + i + ")")).join("") +
+    "</details>"
+  );
+}
+function usePrompt(j) {
+  const input = $("edit").elements.note;
+  input.value += (input.value.trim() ? "\n\n" : "") + prompts46[j] + "\n";
+  input.dispatchEvent(new Event("input"));
+  input.focus();
+  input.scrollTop = input.scrollHeight;
+  document.querySelector(".prompts46").open = false;
+}
+function visitState(i, o, t) {
+  if (t.state) return t.state;
+  const centres = db[i].centres.filter((c) => norm(c.ngo) === norm(o.ngo));
+  const states = unique([o.state, ...centres.map((c) => c.state)]);
+  return (
+    centres.find((c) => c.name === t.centre)?.state ||
+    (states.length === 1 ? states[0] : "")
+  );
+}
+async function livingMap() {
+  const rows = partners()
+    .flatMap(({ i, o }) =>
+      visitList(o).map((t) => ({
+        i,
+        o,
+        t,
+        state: visitState(i, o, t) || "State missing",
+      })),
+    )
+    .sort((a, b) => b.t.date.localeCompare(a.t.date));
+  pop(
+    "Field visits",
+    '<div class="atlas46"><div class="line"><select aria-label="Period" id="period46"><option>All visits</option><option>This quarter</option><option>This month</option></select>' +
+      btn("Field visit", "chooseVisit()", "rose") +
+      '</div><div id="count46"></div><div id="india46"></div><select aria-label="Visit state" id="state46"></select><div id="list46"></div><small>Programme map · MapSVG via @svg-maps/india · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. State shading shows recorded visits.</small></div>',
+  );
+  const host = $("india46"),
+    period = $("period46"),
+    state = $("state46"),
+    list = $("list46");
+  const key = (s) =>
+    norm(s).replace("pondicherry", "puducherry").replace(" & ", " and ");
+  function paint() {
+    const from = ["", quarterStart(), istToday().slice(0, 7) + "-01"][
+        period.selectedIndex
+      ],
+      a = rows.filter((x) => x.t.date >= from),
+      names = unique(a.map((x) => x.state));
+    const prior = state.value;
+    state.innerHTML = options(
+      ["All states", ...names],
+      names.includes(prior) ? prior : "All states",
+    );
+    const nOrgs = new Set(a.map((x) => x.o.id)).size;
+    $("count46").textContent =
+      a.length +
+      (a.length === 1 ? " visit" : " visits") +
+      " · " +
+      nOrgs +
+      (nOrgs === 1 ? " NGO" : " NGOs");
+    for (const path of host.querySelectorAll("path")) {
+      const name = path.querySelector("title").textContent,
+        match = names.find((n) => key(n) === key(name));
+      const n = match ? a.filter((x) => x.state === match).length : 0;
+      path.style.fill = !n
+        ? "#e0e5ea"
+        : match === state.value
+          ? "#80213c"
+          : n > 4
+            ? "#cc2348"
+            : n > 1
+              ? "#e95570"
+              : "#fa97a6";
+      path.style.cursor = match ? "pointer" : "default";
+      path.onclick = () => {
+        state.value = match || "All states";
+        paint();
+        reveal(list);
+      };
+    }
+    const filtered = a.filter(
+      (x) => !state.selectedIndex || x.state === state.value,
+    );
+    list.innerHTML =
+      filtered.map(({ i, o, t }) => journalRow(i, o, t)).join("") ||
+      '<p class="soft">No visits recorded in this period.</p>';
+  }
+  period.onchange = state.onchange = paint;
+  paint();
+  try {
+    const xml = await (await fetch("./india.svg")).text();
+    if (!host.isConnected) return;
+    const svg = new DOMParser().parseFromString(
+      xml,
+      "image/svg+xml",
+    ).documentElement;
+    svg.querySelectorAll("circle").forEach((x) => x.remove());
+    host.append(document.importNode(svg, true));
+    paint();
+  } catch {
+    host.textContent = "Map unavailable. Select a state below.";
+  }
 }
 function drawDock() {
   let d = $("quickDock");
@@ -5397,11 +5787,11 @@ function drawDock() {
   d.innerHTML = [
     ["Today", "go(r,0)", "M3 10l9-7 9 7v11H3zM9 21v-8h6v8", 0],
     [
-      "Story",
-      "openStory()",
-      "M3 4q5-1 9 2 4-3 9-2v15q-5-1-9 2-4-3-9-2zM12 6v15",
+      "Visit",
+      "chooseVisit()",
+      "M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0M15 10a3 3 0 1 0-6 0 3 3 0 0 0 6 0",
     ],
-    ["Log", "quickLog()", "M4 20l1-5L17 3l4 4L9 19zM14 6l4 4"],
+    ["Notes", "quickLog()", "M4 20l1-5L17 3l4 4L9 19zM14 6l4 4"],
     [
       "NGOs",
       "go(r,1)",
@@ -5419,131 +5809,83 @@ function drawDock() {
     )
     .join("");
 }
-async function openStory(org = "") {
-  pop("Our story", '<div id="storyBody">Gathering updates…</div>');
-  const target = $("storyBody"),
-    scope = rangeTeam();
-  try {
-    await pending;
-    const { items } = await api("story", { scope: "shared" });
-    if (!target.isConnected) return;
-    const rows = items.filter((x) => scope.includes(x.i));
-    const day = (x) => new Date(x.at + 19800000).toISOString().slice(0, 10);
-    const recent = rows.filter(
-      (x) =>
-        day(x) <= istToday() &&
-        Date.parse(istToday()) - Date.parse(day(x)) < 7 * 86400000,
-    );
-    const completed = recent.filter(
-      (x) => x.title === "Follow-up completed",
-    ).length;
-    const visited = recent.filter((x) => x.title === "Visited").length;
-    const done = recent.filter((x) => x.title === "Completed").length;
-    target.innerHTML =
-      '<div class="journalHeader"><small>' +
-      scope.map((i) => regions[i]).join(" & ") +
-      ' · Last 7 days</small><h2>Our week together</h2><div class="teamNumbers">' +
+const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+function reveal(node) {
+  if (node && !still())
+    node.animate(
       [
-        [visited, "Visits"],
-        [completed, "Follow-ups closed"],
-        [done, "Priorities done"],
-      ]
-        .map(([n, k]) => "<span><b>" + n + "</b>" + k + "</span>")
-        .join("") +
-      "</div></div>" +
-      '<input type="search" id="storyQuery" aria-label="Search the story" placeholder="Search NGO, PM or words" value="' +
-      esc(org) +
-      '"><div class="journalControls"><select id="storyKind" aria-label="Area">' +
-      options(["All areas", ...unique(rows.map((x) => x.kind))]) +
-      '</select></div><div id="storyList"></div>';
-    function draw() {
-      const q = norm($("storyQuery").value),
-        kind = $("storyKind");
-      const subset = rows.filter(
-        (x) =>
-          (!kind.selectedIndex || kind.value === x.kind) &&
-          norm(
-            [regions[x.i], x.by, x.name, x.body, x.title, day(x)].join(" "),
-          ).includes(q),
-      );
-      let last = "";
-      const detail =
-        q &&
-        subset.length > 1 &&
-        subset.every((x) => x.name && x.name === subset[0].name);
-      const groups = new Map();
-      for (const x of subset)
-        if (x.name) groups.set(x.name, (groups.get(x.name) || 0) + 1);
-      const open = subset.filter((x) => x.open).length;
-      const intro =
-        (detail
-          ? "<h3>" +
-            esc(subset[0].name) +
-            "</h3><small>From the first update to the latest</small>"
-          : "") +
-        (open
-          ? '<p class="needs">' +
-            open +
-            " visit" +
-            (open === 1 ? " needs" : "s need") +
-            " a follow-up</p>"
-          : "");
-      if (detail) subset.reverse();
-      $("storyList").innerHTML =
-        intro +
-          subset
-            .map((x) => {
-              const date = day(x),
-                head =
-                  date !== last
-                    ? "<h3>" +
-                      esc(date === istToday() ? "Today" : visitLabel(date)) +
-                      "</h3>"
-                    : "";
-              last = date;
-              return (
-                head +
-                '<div class="moment"><small>' +
-                esc([x.by, regions[x.i], x.kind].join(" · ")) +
-                "</small><strong>" +
-                esc(
-                  [detail ? "" : x.name, x.title].filter(Boolean).join(" · "),
-                ) +
-                "</strong>" +
-                (x.body ? "<p>" + esc(x.body) + "</p>" : "") +
-                (x.open ? '<small class="needs">Follow up</small>' : "") +
-                (!detail && groups.get(x.name) > 1
-                  ? '<button class="thread" data-name="' +
-                    esc(x.name) +
-                    '">See all ' +
-                    groups.get(x.name) +
-                    " updates →</button>"
-                  : "") +
-                "</div>"
-              );
-            })
-            .join("") ||
-        '<p class="soft">' +
-          (rows.length
-            ? "No matching updates."
-            : "Your first note, visit or completed priority will appear here.") +
-          "</p>";
-    }
-    $("storyList").onclick = (e) => {
-      const name = e.target.dataset.name;
-      if (name) {
-        $("storyQuery").value = name;
-        draw();
-        modal.scrollTop = 0;
-      }
-    };
-    $("storyQuery").oninput = $("storyKind").onchange = draw;
-    draw();
-    modal.scrollTop = 0;
-  } catch (e) {
-    target.textContent = e.message;
-  }
+        { opacity: 0.45, transform: "translateY(5px)" },
+        { opacity: 1, transform: "translateY(0)" },
+      ],
+      { duration: 200, easing: "ease-out" },
+    );
 }
+document.addEventListener(
+  "click",
+  (ev) => {
+    if (still()) return;
+    const el = ev.target.closest(
+      "button,summary,select,input:not([type=hidden]),textarea,label",
+    );
+    if (!el || el.disabled) return;
+    const rect = el.getBoundingClientRect(),
+      x = ev.detail ? ev.clientX : rect.left + rect.width / 2,
+      y = ev.detail ? ev.clientY : rect.top + rect.height / 2;
+    const tab = el.closest("#tabs,.segments,.modes,.viewPick"),
+      before = tab
+        ?.querySelector(".active,.on,.chosen")
+        ?.getBoundingClientRect();
+    const target = el.closest("dialog") || document.body;
+    const pulse = document.createElement("span");
+    pulse.className = "tapWave";
+    pulse.setAttribute("aria-hidden", "true");
+    pulse.style.left = x + "px";
+    pulse.style.top = y + "px";
+    target.append(pulse);
+    pulse.animate(
+      [
+        { opacity: 0.35, transform: "translate(-50%,-50%) scale(.3)" },
+        { opacity: 0, transform: "translate(-50%,-50%) scale(1.3)" },
+      ],
+      { duration: 255, easing: "ease-out" },
+    ).onfinish = () => pulse.remove();
+    if (el.matches("button,summary"))
+      el.animate(
+        [{ scale: ".975" }, { scale: "1.012", offset: 0.7 }, { scale: "1" }],
+        { duration: 175 },
+      );
+    const selector = tab?.matches("#tabs")
+      ? "#tabs .active"
+      : tab?.matches(".segments")
+        ? ".segments .on"
+        : tab?.matches(".modes")
+          ? ".modes .on"
+          : ".viewPick .chosen";
+    requestAnimationFrame(() => {
+      if (tab || el.closest("#quickDock") || el.closest("#side"))
+        reveal($("page"));
+      const next = tab && document.querySelector(selector);
+      if (before && next) {
+        const after = next.getBoundingClientRect();
+        if (after.left !== before.left || before.top !== after.top) {
+          const line = document.createElement("span");
+          line.className = "tabGlide";
+          document.body.append(line);
+          line.animate(
+            [before, after].map((b, i) => ({
+              left: b.left + "px",
+              top: b.bottom - 3 + "px",
+              width: b.width + "px",
+              opacity: i ? 0.25 : 0.9,
+            })),
+            { duration: 210, easing: "ease-out" },
+          ).onfinish = () => line.remove();
+        }
+      }
+    });
+  },
+  true,
+);
 // Derive one linked row per topic and source. Never send a note to a provider for classification.
 const routeTitles = {
   cost: "Purchase orders",
@@ -5804,7 +6146,12 @@ function analysisFiles(snap) {
   };
   snap.regions.forEach((b, i) => {
     const region = regions[i];
-    row("goals", { region, goal: b.goal });
+    if (b.goal || b.purpose)
+      row("goals", {
+        region,
+        goal: b.goal,
+        purpose: b.purpose,
+      });
     for (const group of ["orgs", "centres"]) {
       for (const rec of b[group]) {
         const { visits, history, costReports, founder, ...rest } = rec;
@@ -5836,12 +6183,6 @@ function analysisFiles(snap) {
     for (const k of groups.flat())
       for (const x of asRows(k, b)) row(k, { region, ...x });
   });
-  for (const x of snap.story)
-    row("story", {
-      region: regions[x.i],
-      recorded: new Date(x.at).toISOString(),
-      ...x,
-    });
   for (const [name, rows] of Object.entries(tables)) {
     const keys = [...new Set(rows.flatMap(Object.keys))];
     files[name + ".csv"] =

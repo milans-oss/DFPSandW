@@ -1,30 +1,54 @@
 # DFP South and West
 
-## Deploy the update
+## 5.0 · Move to Supabase
 
-1. Back up the private Blob store. Review existing general notes, NGO and centre text and shared edit history for sensitive information before opening access. Only dedicated founder contact fields are automatically masked.
-2. Replace the project source with the contents of this ZIP. Keep the api folder at the project root. Use the existing private Blob store and BLOB_READ_WRITE_TOKEN.
-3. Set DFP_PASSWORD to a strong password only you know (minimum 8 characters). DFP_TEAM_PASSWORD is unused and can be removed. Keep secrets in Vercel environment variables.
-4. Redeploy to Production and open the main project address. Retire older deployments connected to the same store. Old code can overwrite newer contact data. If Vercel itself prompts for sign-in, check project Deployment Protection separately.
-5. Open the production domain in a private window. Test South, West and Combined before sharing. Close older tabs and avoid using older deployments with this store.
+This release changes the storage backend without changing daily workflows. A dedicated Supabase project on the Free plan is sufficient for an initial trial. Keep the original private Blob store intact as a rollback reference until the transfer is verified.
 
-## 4.3 · Daily use
+### 1. Set up the database
 
-- On a phone, tap Log and write one sentence or use Voice. Leave the NGO blank to save to regional Notes, or choose an NGO to file the note there. On desktop use Quick log on Priorities.
-- Use Log visit for a field visit. Choose a centre if helpful. The date defaults to today. A note and follow-up are optional. Tap Last visited to edit the entry or record what changed. Tap the visit count to see this quarter’s visits, earlier visits, open follow-ups and NGOs still to visit.
+1. Open your Supabase project → SQL Editor → New query.
+2. Open the included DFP-Supabase-Setup.sql, copy the whole file, paste it into the editor and click Run. The last result should be "DFP database ready. Migration is performed from Combined in DFP." The script is safe to rerun. No user data is overwritten.
+3. In the project Connect dialog copy the Project URL (HTTPS, ending in .supabase.co). Under Project Settings → API Keys, create/copy a secret key beginning sb_secret_. Do not use a publishable key, and never paste a secret into chat, SQL, or GitHub. Leave the Data API enabled. No DATABASE_URL is needed.
+
+### 2. Prepare the cutover
+
+1. Ask the team to stop editing and using Ask DFP during the move. Close all older tabs and allow pending requests to finish.
+2. Before updating, save a private backup from the current Combined → Download all data, including People and Personal. Also back up the three original private Blob files if present: dfp/v1/shared.json, dfp/v1/private.json, and dfp/v1/ai-usage.json. The latter includes the spend ledger. Do not delete any Blob file.
+3. In the existing Vercel project → Environment Variables, add SUPABASE_URL and SUPABASE_SECRET_KEY for Production. Keep BLOB_READ_WRITE_TOKEN, DFP_PASSWORD, ANTHROPIC_API_KEY and any DFP_PIN_* settings unchanged. Do not prefix the secret with NEXT_PUBLIC_. The existing password protects Combined. The new backend uses the database secret to sign sessions, so everyone must select their profile again.
+4. Extract the release ZIP locally. Upload its contents, not the enclosing folder, to the root of the existing GitHub repository in the main branch. Make sure the top-level api/workspace.js and lib/database.js are both present. Keep the Vercel Root Directory at the same source root. Commit, let Vercel build and deploy to Production; promote if staged. Open the primary production domain, not a generated preview URL.
+
+### 3. Copy the old data
+
+1. Open the updated production site in a private window. Select Combined, enter your existing password.
+2. The first Combined login previews the old Blob counts and asks for confirmation. Compare NGO, centre, note, visit, private note and edit-history totals with your backup. If the shared Blob is missing, cancel unless it genuinely never contained any records. Do not select START EMPTY to work around an error.
+3. Confirm. The migration copies both regions, private scope and AI ledger in a single database transaction, then verifies all copied rows. It does not call Claude. If the source changes after preview, migration is refused. The copied database cannot be overwritten by rerunning migration. All other profiles are blocked until the copy succeeds.
+4. Verify the displayed data and storage panel, unlock a known head contact, check People and Personal, and make a small test note; reload. Ask DFP usage should not reset. In SQL Editor you can verify that three scopes exist using the read-only query:
+   select d.scope, d.revision, count(r.record_key) as stored_records from dfp5_private.documents d left join dfp5_private.records r on r.scope=d.scope group by d.scope,d.revision order by d.scope;
+5. After verification, use only the current production address. Retire/disable access to older deployments with the old Blob storage credentials. Old deployments are not live backups and writes to them will not be synchronized. Keep the old Blob files securely. Once migration is confirmed, BLOB_READ_WRITE_TOKEN is no longer used by the new app; you can disconnect it on future deployments without deleting data. Removing an environment variable does not revoke tokens already present in earlier deployments.
+
+### Storage design and limits
+
+Data is now split into records with PostgreSQL transactions, atomic version checks and record-level changes. Existing notes, visits and data inside an NGO record stay together in that row. The old 1.5 MB-per-scope cap is removed. Large responses are transferred in pages, and normal saves upload changes only; a very large single edit/import over ~4 MB still needs smaller batches. Initial and changed workspace reads still reconstruct full authorized regional data in memory, and AI searches use bounded excerpts. Very large archives may need further query/index work. Edit history remains bounded to recent 100 events (older audit entries may be pruned by the existing size policy); primary notes and visits are not pruned. Combined → Storage reports approximate serialized data size, not provider disk usage.
+
+Free Supabase allows 500 MB database size and can pause inactive projects. Monitor actual database size and egress in the Supabase dashboard. Free projects do not have automatic daily backups: use regular Combined exports for analysis and Supabase CLI database dumps for restorable backups. Keep credentials and backups private. Verify the Vercel plan is appropriate for organizational use; its Hobby plan is for personal/non-commercial use. The new code does not require paid upgrades.
+
+## 4.6 · Daily use
+
+- Tap Notes to type or dictate a regional update and press the arrow to save. The most recent 12 notes appear here. Use All notes for older entries and editing. Combined can choose the region.
+- Tap Visit, select an NGO, then choose whether to record, type or use optional prompts. Choose a centre if helpful. The date defaults to today. A note and follow-up are optional. Tap Last visited to edit the entry or record what changed. Tap the visit count to see this quarter’s visits, earlier visits, open follow-ups and NGOs still to visit.
 - The directory CSV accepts an optional Last visited column in YYYY-MM-DD format. Repeat the same date across centres to import one NGO visit. Imported dates carry no visitor attribution. The full export includes visit history and contact details.
 - From Supply → Vendor feedback, choose an NGO only if the feedback concerns that partner. Vendor-wide feedback stays under the vendor.
-- Open Story on mobile or Our story on desktop. Filter by area or search for an NGO. Tap the related updates link for the sequence from earliest to latest. Combined shows both regions. The regional feed only shows its own updates.
-- The story uses shared saves. It includes short excerpts from notes, visits, completed priorities, schools, vendor feedback, communications and operational milestones. Entries show the saved date unless an activity date is available. It uses recent edit history on first use and keeps up to 1,500 highlights or 640 KB across regions. Original records remain the source of truth. Keep confidential information out of shared text.
-- The feed and visit progress use no AI credit. The optional Claude recap can include recent shared story highlights. Private People and Personal entries and dedicated contact fields stay out of the story.
+- Greetings use India time. Morning begins at 5 am, afternoon at noon, evening at 5 pm and night at 9 pm. Combined greets the team. Team ideas are available under regional Notes. Legacy goals are kept in exports and excluded from new recaps.
+- Today includes overdue priorities. The daily bar counts work completed today and open priorities due by today. Later this week covers upcoming priorities through Sunday. Open NGOs to see visit progress.
+- Tap the map logo or NGOs → Map to explore recorded visits by state and period. Visits with no clear state appear under State missing. Edit a visit to set its state. Reduced-motion preferences disable animated feedback. Haptics depend on browser and device support.
 
 ## Notes and Operations
 
-On the phone, tap What happened today? or the bottom Log button. Choose the NGO to link the entry. The note icon on an NGO card preselects it. Tap Add priority when something needs a deadline.
+Tap the note icon on an NGO card to write a linked note. Tap Add priority when something needs a deadline.
 
 The team view shows visits, closed follow-ups and priorities completed in the last seven days. The visit bar shows unique NGOs visited this quarter. Names on entries show who recorded them. There are no scores or rankings.
 
-New or edited NGO notes, centre notes, visit notes and NGO-linked quick logs can appear in several Operations views. The small buttons below the text show which sections will receive the update. Tap one to exclude it before saving. This uses local text rules for common English and some Hinglish terms. It can miss unfamiliar phrasing or misread the context. Existing notes are left alone until edited.
+New or edited NGO notes, centre notes and visit notes can appear in several Operations views. The small buttons below the text show which sections will receive the update. Tap one to exclude it before saving. This uses local text rules for common English and some Hinglish terms. It can miss unfamiliar phrasing or misread the context. Existing notes are left alone until edited.
 
 - Pending addendums, MOUs and similar terms go to Compliance.
 - Cost ID and PO mentions are attached to the NGO’s existing Purchase orders row. Only explicit changes in Operations affect the raised checkbox and due month.
@@ -32,23 +56,29 @@ New or edited NGO notes, centre notes, visit notes and NGO-linked quick logs can
 - Editing or removing a source note updates or removes its generated entries. Entries edited directly in Operations become independent so manual work is preserved. The source note stays in the NGO record. Removing a generated entry in Operations leaves the original note intact. Edit the note and deselect the linked topic to prevent it returning on subsequent edits.
 - The matching and shared activity view use no additional Claude calls.
 
+## Storage and voice
+
+Combined → Priorities → Storage shows approximate size of saved records and retained edit history for each workspace. Monitor actual database disk and egress in Supabase. There is no 1.5 MB application cap.
+
+Field notes accepts clips up to 10 minutes each. Only record with permission. Tap Record field notes, record or upload audio, then Transcribe. Check names and dates, insert text and save the visit. Repeat with another clip to append more. Keep the tab open while transcribing. The initial speech model download is about 65 MB. No audio is archived. The previous derived activity feed is retired and disappears from storage on the next shared save. Source records remain.
+
 ## Analysis download
 
-Open Combined → Priorities → Download all data. Re-enter the Combined password. The browser creates an unencrypted ZIP with UTF-8 CSV tables for populated categories and workspace.json containing both regional workspaces, dedicated contact details, story highlights and retained edit history. The first region is South and the second is West. Check the private data option to include People and Personal plus their retained edit history in JSON. Do not share this ZIP publicly. The download excludes credentials, infrastructure logs, AI caches and device-local drafts. It is an analysis export with separate reads for history and private data, so changes made concurrently may appear at slightly different times. It is not an import template.
+Open Combined → Priorities → Download all data. Re-enter the Combined password. The browser creates an unencrypted ZIP with UTF-8 CSV tables for populated categories and workspace.json containing both regional workspaces, dedicated contact details and retained edit history. The first region is South and the second is West. Check the private data option to include People and Personal plus their retained edit history in JSON. Do not share this ZIP publicly. The download excludes credentials, infrastructure logs, AI caches and device-local drafts. It is an analysis export with separate reads for history and private data, so changes made concurrently may appear at slightly different times. It is not an import template.
 
 ## Profiles and permissions
 
 - South includes Tanishq and Oviya. West includes Kamran and Ramling. The directory, operations and DFP 2.0 are shared within each region. The Mine and team buttons change whose priorities you see.
-- Combined uses DFP_PASSWORD. It includes both regions, People, Personal, goal editing and assignments. Use Personal → Assignments to assign across regions. Only the resulting priority is shared. Private feedback and personal to-dos stay in private storage.
+- Combined uses DFP_PASSWORD. It includes both regions, People, Personal and assignments. Use Personal → Assignments to assign across regions. Only the resulting priority is shared. Private feedback and personal to-dos stay in private storage.
 - By default anyone can choose any PM. For identity checks, set a different private value for each of DFP_PIN_TANISHQ, DFP_PIN_OVIYA, DFP_PIN_KAMRAN and DFP_PIN_RAMLING in Vercel and redeploy. Unset profiles stay open. All profiles can ask about both regions’ shared information in Ask DFP.
 - The browser remembers the last workspace and PM. An unprotected PM profile reopens automatically. PIN-protected profiles and Combined stay preselected but require credentials after the tab session ends. A session lasts up to 12 hours. Existing DFP_PIN_OVIA works as a fallback for DFP_PIN_OVIYA. Select the profile in the top right to sign out or switch. Always sign out of Combined before handing over a device.
-- PMs can add and edit their own priorities. They can mark assigned priorities complete but cannot reassign them, change management deadlines, edit a teammate’s work or set a goal. Dates use India time. Earlier general notes are available under Priorities → Notes in either region. Old query records stay in storage. The queries tab was removed.
+- PMs can add and edit their own priorities. They can mark assigned priorities complete but cannot reassign them, change management deadlines, edit a teammate’s work. Dates use India time. Earlier general notes are available under Priorities → Notes in either region. Old query records stay in storage. The queries tab was removed.
 
 ## Recap and quick entry
 
 Priorities opens with a short Claude recap when there is activity. Each default view gets a fresh recap on the first visit after three India calendar days. It looks at the previous three complete days, today and upcoming priorities. There is no scheduled job or outgoing message. Six writing styles rotate by week. An open item can appear in red. Save image exports a PNG.
 
-The browser remembers which recap each profile has seen. Replay recap opens the saved version. Switching to a team or another PM gives a View recap option. The server reuses each audience’s recap across devices for three days even if the records change. The regular shared AI limits apply. If Claude or credits are unavailable, Priorities still works. A PM recap uses priorities, field visits, the region goal and recent shared highlights for that PM. A team recap can also include shared notes, visits, events, compliance and vendor feedback.
+The browser remembers which recap each profile has seen. Replay recap opens the saved version. Switching to a team or another PM gives a View recap option. The server reuses each audience’s recap across devices for three days even if the records change. The regular shared AI limits apply. If Claude or credits are unavailable, Priorities still works. A PM recap uses priorities, field visits, recent shared highlights for that PM. A team recap can also include shared notes, visits, events, compliance and vendor feedback.
 
 Start typing in Priorities. Draft text survives navigation within the tab. Enter adds on desktop and Shift+Enter inserts a line break. On phones, tap Add. In edit forms, Ctrl+Enter or Command+Enter saves.
 
@@ -75,11 +105,11 @@ Add ANTHROPIC_API_KEY to Production on Vercel and redeploy. No key belongs in Gi
 
 Any signed-in profile can query both regions. Recaps use Claude when Priorities opens and a recap is due. Each question sends selected shared excerpts, calculated totals and optionally the preceding exchange to Anthropic. Private People and Personal data and the dedicated head contact fields are excluded. Pattern filtering is imperfect. Keep sensitive details out of shared text and questions. Dashboard calculates totals without calling Claude. It shows regional totals, outstanding items and visits. Question-specific tables and analysis are model-generated. Check sources before acting on a result. Up to 14 excerpts in Quick or 45 in Analysis are selected by keyword relevance, so a summary may omit records.
 
-The private Blob ledger at dfp/v1/ai-usage.json stores recent cached answers, rate counters and spend. Keep this file across deployments. Identical questions with the same mode, region and data version can reuse the last 25 cached responses within the IST day. Cached answers do not consume Claude credits. Browser identifiers are approximate. Limits are 3 paid requests per minute and 20 per browser per IST day. Shared caps are USD 0.15 per IST day and USD 4.65 over the current and previous 30 IST dates. Reservations include 30,000 input tokens and the mode output ceiling. The app prices normal short prompts at USD 0.10 per million input and USD 0.50 per million output tokens. Verify pricing before changing models. Requests with uncertain billing retain the reservation. This meter excludes other apps and provider charges outside standard token pricing.
+The private PostgreSQL AI ledger stores recent cached answers, rate counters and spend. Its previous Blob contents are copied during migration. Keep this database across deployments. Identical questions with the same mode, region and data version can reuse the last 25 cached responses within the IST day. Cached answers do not consume Claude credits. Browser identifiers are approximate. Limits are 3 paid requests per minute and 20 per browser per IST day. Shared caps are USD 0.15 per IST day and USD 4.65 over the current and previous 30 IST dates. Reservations include 30,000 input tokens and the mode output ceiling. The app prices normal short prompts at USD 0.10 per million input and USD 0.50 per million output tokens. Verify pricing before changing models. Requests with uncertain billing retain the reservation. This meter excludes other apps and provider charges outside standard token pricing.
 
 ## Build
 
-Run npm ci and npm run build. The build fetches and verifies the speech model files. Upload the extracted project contents at the root of the existing repository. Include api/workspace.js. No separate database or API package is needed.
+Run npm ci and npm run build. The build fetches and verifies the speech model files. Upload the extracted project contents at the root of the existing repository. Include api/workspace.js. Complete the Supabase setup above first. The package includes the database adapter in lib/database.js; it uses the server-side Data API and requires no additional npm dependency.
 
 ## Map credit
 
