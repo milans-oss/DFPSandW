@@ -2167,3 +2167,501 @@ nav button {
     height: 20px;
   }
 }
+body {
+  background:
+    radial-gradient(ellipse at 80% -5%, #ffeded, transparent 48%),
+    linear-gradient(130deg, #f7f7f9, #faf9f8);
+  min-height: 100vh;
+  color: #26262b;
+}
+#login {
+  margin: 14vh auto 32px;
+  max-width: 535px;
+  padding: 44px 48px;
+  border-radius: 26px;
+  box-shadow:
+    0 24px 80px #4023360c,
+    0 3px 5px #31263805;
+}
+#login h1 {
+  flex-direction: column;
+  justify-content: center;
+  font-size: 29px;
+  gap: 20px;
+}
+#login .mapLogo img {
+  width: 86px;
+  height: 98px;
+}
+#login .intro {
+  margin: 28px 0 12px;
+  color: #73727a;
+  font-size: 15px;
+}
+.regionPicker,
+.viewPick {
+  display: flex;
+  background: #f4f4f6;
+  padding: 5px;
+  gap: 4px;
+  border-radius: 13px;
+}
+.regionPicker button,
+.viewPick button {
+  flex: 1;
+  padding: 10px 6px;
+  white-space: nowrap;
+  font-weight: 500;
+  border-radius: 9px;
+}
+.chosen {
+  background: white;
+  box-shadow:
+    0 2px 5px #20203114,
+    0 0 0 1px #30223008;
+  color: #c42641;
+}
+#welcome:not(:empty) {
+  display: grid;
+  text-align: left;
+  gap: 18px;
+  margin-top: 24px;
+}
+#welcome label {
+  font-size: 14px;
+  color: #575762;
+}
+#welcome input,
+#welcome select,
+.whoFilter {
+  display: block;
+  width: 100%;
+  padding: 11px 14px;
+  margin-top: 6px;
+  border: 1px solid #e0dfe3;
+  border-radius: 10px;
+  background: white;
+  color: #34313a;
+  font-size: 16px;
+}
+#welcomeError {
+  color: #bc1c37;
+}
+#welcomeError:empty {
+  display: none;
+}
+#welcome button,
+#capture button,
+.focus button.rose {
+  background: linear-gradient(#ed5564, #d33049);
+  color: white;
+  border-radius: 10px;
+  padding: 10px 20px;
+  font-weight: 500;
+  box-shadow:
+    inset 0 1px 1px #ff8394,
+    0 2px 3px #8313281a;
+}
+button:disabled {
+  opacity: 0.55;
+}
+main,
+main.wide {
+  margin-top: 4vh;
+}
+@media (min-width: 1121px) {
+  main,
+  main.wide {
+    width: min(1190px, calc(100% - 265px));
+    margin-left: max(208px, calc(50% - 510px));
+  }
+}
+header {
+  margin-bottom: 26px;
+}
+#lock {
+  border: 1px solid #e5dfe2;
+  background: #ffffffd9;
+  padding: 7px 13px;
+  border-radius: 30px;
+  color: #4c4850;
+}
+article.box,
+aside .box {
+  border-color: #e6e4e8;
+  box-shadow:
+    0 4px 14px #33384505,
+    0 1px 2px #281c3210;
+}
+article.box {
+  border-radius: 21px;
+}
+aside button {
+  height: 49px;
+  font-size: 15px;
+}
+aside .box + .box {
+  margin-top: 14px;
+}
+nav#tabs {
+  display: flex;
+  align-items: center;
+  gap: clamp(20px, 2.2vw, 36px);
+  padding: 0 30px;
+  min-height: 64px;
+  height: auto;
+}
+#tabs button {
+  font-size: 17px;
+  height: 64px;
+  font-weight: 500;
+  letter-spacing: -0.3px;
+}
+#tabs button.active {
+  font-weight: 600;
+}
+#tabs h2 {
+  padding: 14px 0;
+}
+#page,
+.wide #page {
+  padding: 0 30px;
+}
+.toolbar {
+  padding: 16px 0;
+  gap: 12px;
+  font-size: 14px;
+}
+.opsNav {
+  padding-top: 20px;
+}
+.opsNav .modes {
+  font-size: 15px;
+}
+.dataGrid tbody td {
+  font-size: 14px;
+}
+.focus {
+  max-width: 930px;
+  margin: auto;
+  padding: 30px 0 24px;
+}
+.headFocus,
+.focusLinks,
+.priorityLine,
+.goal,
+.recapTools,
+#capture {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  justify-content: space-between;
+}
+.headFocus {
+  margin-bottom: 18px;
+  flex-wrap: wrap;
+}
+.focus h2 {
+  font-size: clamp(24px, 2.4vw, 34px);
+  letter-spacing: -1.2px;
+  line-height: 1.25;
+  margin-top: 6px;
+  font-weight: 600;
+}
+.focus h3 {
+  font-size: 19px;
+  font-weight: 600;
+  margin: 26px 0 8px;
+}
+.headFocus h3 {
+  margin: 0;
+}
+.focus small,
+.soft,
+.priorityLine > span {
+  color: #76747c;
+  font-size: 14px;
+}
+.viewPick button {
+  font-size: 14px;
+  padding: 6px 14px;
+}
+.whoFilter {
+  width: auto;
+  max-width: 100%;
+  margin: 0;
+  font-size: 15px;
+  padding: 8px 14px;
+}
+.goal {
+  background: linear-gradient(110deg, #fff0ee, #fff7f4);
+  padding: 18px 22px;
+  border-radius: 15px;
+  margin: 24px 0 30px;
+}
+.goal small,
+.report > small {
+  letter-spacing: 1.8px;
+  color: #bf2c45;
+  font-size: 11px;
+  font-weight: 600;
+}
+.goal p {
+  margin: 4px 0;
+  font-weight: 500;
+  font-size: 18px;
+  line-height: 1.42;
+  letter-spacing: -0.3px;
+  overflow-wrap: anywhere;
+}
+.goal button,
+.focusLinks button {
+  font-size: 14px;
+  color: #b42b41;
+  white-space: nowrap;
+}
+#capture {
+  padding: 6px 6px 6px 18px;
+  border-radius: 14px;
+  border: 1px solid #e2dfe2;
+  box-shadow: 0 2px 6px #33253306;
+  margin-bottom: 12px;
+}
+#capture input[name="text"] {
+  flex: 1;
+  outline: none;
+}
+#capture:focus-within {
+  border-color: #e698a2;
+}
+#capture input[type="date"] {
+  font-size: 14px;
+  color: #77727a;
+}
+.priorityLine {
+  padding: 15px 4px;
+  border-bottom: 1px solid #efedf0;
+  justify-content: start;
+}
+.priorityLine input {
+  height: 21px;
+  width: 21px;
+  flex: none;
+  margin: 0;
+  accent-color: #cd354e;
+}
+.focusText {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.focusText button {
+  display: block;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.focusText small {
+  display: block;
+  font-size: 12px;
+  margin-top: 3px;
+}
+.priorityLine > span {
+  font-size: 13px;
+  white-space: nowrap;
+}
+.priorityLine > span.missed {
+  color: #cd2744;
+}
+.finished .focusText {
+  color: #726f78;
+}
+.doneFold {
+  margin: 26px 0 14px;
+  padding: 15px 18px;
+  background: #f8f8f9;
+  border-radius: 14px;
+}
+.doneFold summary {
+  font-weight: 500;
+  color: #44464c;
+}
+.doneFold summary span {
+  float: right;
+  color: #32785e;
+}
+.focusLinks {
+  margin-top: 25px;
+}
+.report {
+  padding: 36px 40px;
+  margin: 20px auto 0;
+  border: 1px solid #ece4e4;
+  border-radius: 18px;
+  background: linear-gradient(#fff7f6, white 230px);
+  overflow-wrap: anywhere;
+}
+.prose {
+  font-size: 18px;
+  white-space: pre-line;
+  line-height: 1.65;
+}
+.point {
+  margin: 9px 0;
+  padding-left: 20px;
+  position: relative;
+}
+.point:before {
+  content: "";
+  background: #d64458;
+  border-radius: 50%;
+  width: 6px;
+  height: 6px;
+  position: absolute;
+  left: 1px;
+  top: 10px;
+}
+.recapTools button {
+  font-size: 14px;
+}
+.recapTools .light {
+  padding: 9px 12px;
+  border: 1px solid #e5e2e6;
+  border-radius: 9px;
+}
+@media (max-width: 1120px) {
+  main,
+  main.wide {
+    width: 94%;
+    margin: 24px auto;
+  }
+  aside .box + .box {
+    margin: 0;
+  }
+}
+@media (max-width: 740px) {
+  #login {
+    padding: 32px 18px;
+    margin-top: 10vh;
+  }
+  #login h1 {
+    font-size: 24px;
+  }
+  header {
+    margin-bottom: 16px;
+    gap: 8px;
+  }
+  header h1 {
+    font-size: 16px;
+  }
+  .tools {
+    gap: 6px;
+  }
+  #lock {
+    font-size: 12px;
+    padding: 6px 8px;
+  }
+  #find {
+    font-size: 0;
+  }
+  #find kbd {
+    display: none;
+  }
+  main,
+  main.wide {
+    margin-top: 16px;
+  }
+  aside button {
+    font-size: 13px;
+    height: 40px;
+    padding: 4px 7px;
+  }
+  aside .regionBox {
+    flex: 3 !important;
+  }
+  aside .regionBox button {
+    flex: 1;
+    width: auto;
+  }
+  aside .selected:after {
+    display: none;
+  }
+  nav#tabs {
+    padding: 0 16px;
+    gap: 0 17px;
+    min-height: 44px;
+  }
+  #tabs button {
+    font-size: 15px;
+    height: 44px;
+  }
+  #page,
+  .wide #page {
+    padding: 0 15px;
+  }
+  .focus {
+    padding: 20px 0;
+  }
+  .headFocus {
+    gap: 14px;
+  }
+  .focus h2 {
+    font-size: 24px;
+  }
+  .goal {
+    padding: 13px 16px;
+    margin: 18px 0 20px;
+  }
+  .goal p {
+    font-size: 16px;
+  }
+  #capture {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 6px;
+    padding: 10px;
+  }
+  #capture input[name="text"] {
+    grid-column: 1/-1;
+    width: 100%;
+    padding: 6px 0;
+  }
+  #capture input[type="date"] {
+    max-width: 145px;
+  }
+  .priorityLine {
+    gap: 11px;
+    font-size: 15px;
+  }
+  .report {
+    padding: 20px 16px;
+  }
+  .recapTools {
+    gap: 8px;
+  }
+  .recapTools button.rose {
+    padding: 10px;
+  }
+}
+
+.goal p {
+  white-space: pre-line;
+}
+.mondayLink {
+  padding: 10px 14px;
+  border-radius: 9px;
+  color: #bd3145;
+  font-weight: 500;
+  font-size: 14px;
+  background: #fff3f4;
+  margin-bottom: 18px;
+}
+@media (max-width: 740px) {
+  nav#tabs {
+    flex-wrap: nowrap;
+    gap: 17px;
+    overflow-x: auto;
+  }
+  #tabs button {
+    flex-shrink: 0;
+  }
+}

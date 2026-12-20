@@ -14,7 +14,7 @@ $("find").innerHTML =
   "Search <kbd>⌘ K</kbd>";
 const regions = ["South", "West", "Personal"],
   labels = [
-    "General notes",
+    "Priorities",
     "NGOs",
     "People",
     "",
@@ -22,7 +22,10 @@ const regions = ["South", "West", "Personal"],
     "DFP 2.0",
     "Vendors",
     "Ask DFP",
-    "NGO queries & requests",
+    "",
+    "Weekly recap",
+    "Notes",
+    "Assignments",
   ],
   fmt = (d, opt) => new Date(d).toLocaleDateString("en-GB", opt),
   day = (d) => fmt(d, { weekday: "long", day: "numeric", month: "long" }),
@@ -63,7 +66,7 @@ async function api(op, body = {}) {
     cache: "no-store",
     headers: {
       "content-type": "application/json",
-      authorization: "Bearer " + (body.scope === "private" ? elevated : ""),
+      authorization: "Bearer " + elevated,
     },
     body: JSON.stringify({ op, ...body }),
   });
@@ -75,19 +78,536 @@ async function api(op, body = {}) {
   }
   return x;
 }
+const teams = [
+  ["Tanishq", "Ovia"],
+  ["Kamran", "Ramling"],
+];
+let viewer = "",
+  admin = false,
+  homeRegion = 0,
+  scopeAll = false,
+  person = "",
+  pins = [],
+  recapBusy = false,
+  recapCopy = null;
 async function boot() {
   try {
-    localStorage.removeItem("dfp-access");
-  } catch {}
-  try {
-    await loadScope("shared");
-    $("login").hidden = true;
-    $("workspace").hidden = false;
-    render();
+    elevated = sessionStorage.getItem("dfp-session") || "";
+    if (elevated) {
+      try {
+        let x = await api("session");
+        expires = x.exp * 1000;
+        await enterSpace(x.pm);
+        return;
+      } catch {
+        elevated = "";
+        sessionStorage.removeItem("dfp-session");
+      }
+    }
+    pins = (await api("profiles")).locked;
+    $("message").outerHTML =
+      '<p class="intro">Choose your workspace</p><div class="regionPicker">' +
+      ["South", "West", "Combined"]
+        .map((x, i) => btn(x, "startRegion(" + i + ")"))
+        .join("") +
+      '</div><form id="welcome"></form>';
   } catch (e) {
     $("message").textContent = e.message;
   }
 }
+function startRegion(i) {
+  document
+    .querySelectorAll(".regionPicker button")
+    .forEach((b, j) => b.classList.toggle("chosen", j === i));
+  const f = $("welcome");
+  f.innerHTML =
+    (i === 2 ? "" : pick("pm", "Who’s here?", ["Select PM", ...teams[i]])) +
+    '<label id="pinLabel">' +
+    (i === 2 ? "Password" : "PIN") +
+    '<input name="pin" type="password" autocomplete="current-password"></label><button class="rose">Continue</button><small id="welcomeError" role="alert"></small>';
+  const update = () => {
+    const need = i === 2 || pins.includes(f.elements.pm.value);
+    $("pinLabel").hidden = !need;
+    f.elements.pin.required = need;
+    f.querySelector("button").disabled =
+      i !== 2 && f.elements.pm.selectedIndex === 0;
+  };
+  f.onchange = update;
+  update();
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const pm = i === 2 ? "Combined" : f.elements.pm.value;
+    f.querySelector("button").disabled = true;
+    try {
+      const x = await api("login", { pm, pass: f.elements.pin.value });
+      f.elements.pin.value = "";
+      elevated = x.access;
+      sessionStorage.setItem("dfp-session", elevated);
+      expires = x.exp * 1000;
+      await enterSpace(x.pm);
+    } catch (err) {
+      $("welcomeError").textContent = err.message;
+      update();
+    }
+  };
+}
+async function enterSpace(pm) {
+  viewer = pm;
+  admin = pm === "Combined";
+  homeRegion = teams[1].includes(pm) ? 1 : 0;
+  r = homeRegion;
+  scopeAll = admin;
+  person = admin ? "" : pm;
+  await loadScope("shared");
+  if (admin) await loadScope("private");
+  $("login").hidden = true;
+  $("login").replaceChildren();
+  $("workspace").hidden = false;
+  $("lock").textContent = viewer + " ↗";
+  $("lock").title = "Switch profile";
+  render();
+}
+async function signOut() {
+  await pending;
+  if (failure && !confirm("Leave without saving your latest edits?")) return;
+  sessionStorage.removeItem("dfp-session");
+  location.reload();
+}
+function combinedHome() {
+  scopeAll = true;
+  person = "";
+  go(0, 0);
+}
+function onTeam(i) {
+  return admin || homeRegion === i;
+}
+function rangeTeam() {
+  return scopeAll ? [0, 1] : [r];
+}
+function allFocus() {
+  return rangeTeam()
+    .flatMap((i) => (db[i].priorities || []).map((x) => ({ ...x, i })))
+    .filter((x) => !person || x.pm === person);
+}
+const addDays = (s, n) =>
+  new Date(Date.parse(s) + n * 86400000).toISOString().slice(0, 10);
+function monday() {
+  const d = istToday();
+  return addDays(d, -((new Date(d).getUTCDay() + 6) % 7));
+}
+function shortDay(s) {
+  return new Date(s + "T12:00:00Z").toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
+}
+function editGoal() {
+  if (!admin) return;
+  form(
+    "Our immediate goal",
+    field(
+      "goal",
+      "What are we working towards?",
+      db[personal() ? 0 : r].goal || "",
+      "area",
+      false,
+    ) +
+      (scopeAll
+        ? pick("region", "Apply to", ["Both regions", "South", "West"])
+        : ""),
+    (x) => {
+      if (x.goal.length > 600) {
+        alert("Keep the goal under 600 characters.");
+        return false;
+      }
+      for (const i of rangeTeam())
+        if (!scopeAll || x.region === "Both regions" || regions[i] === x.region)
+          db[i].goal = x.goal;
+    },
+  );
+}
+function addFocus(text, pm, due) {
+  const i = teams.findIndex((t) => t.includes(pm));
+  if (i < 0 || !onTeam(i) || (!admin && pm !== viewer) || !text.trim())
+    return false;
+  (db[i].priorities ??= []).push({
+    id: uid(),
+    text: text.trim(),
+    pm,
+    created: istToday(),
+    completed: "",
+    due,
+    assigned: admin,
+  });
+  return true;
+}
+function changeFocus(i, id) {
+  const x = db[i].priorities.find((t) => t.id === id);
+  if (!admin && x.pm !== viewer) return;
+  x.completed = x.completed ? "" : istToday();
+  render();
+}
+function focusEdit(i, id) {
+  const x = id && db[i].priorities.find((t) => t.id === id);
+  if (!admin && (x?.assigned || (x && x.pm !== viewer))) return;
+  const list = scopeAll || personal() ? teams.flat() : teams[i];
+  form(
+    x ? "Edit priority" : "Assign a priority",
+    field("text", "Priority", x?.text, "area") +
+      (admin ? pick("pm", "For", list, x?.pm || person) : "") +
+      field("due", "Due", x?.due || istToday(), "date", false),
+    (z) => {
+      if (!z.text || z.text.length > 1200) {
+        alert("Write a priority of up to 1,200 characters.");
+        return false;
+      }
+      if (!x) return addFocus(z.text, z.pm || viewer, z.due);
+      const pm = z.pm || viewer,
+        j = teams.findIndex((t) => t.includes(pm));
+      if (j !== i) {
+        db[i].priorities = db[i].priorities.filter((t) => t !== x);
+        (db[j].priorities ??= []).push(x);
+      }
+      if (pm !== x.pm) x.assigned = true;
+      Object.assign(x, { pm, text: z.text, due: z.due });
+    },
+    x
+      ? () => {
+          db[i].priorities = db[i].priorities.filter((t) => t !== x);
+        }
+      : null,
+  );
+}
+function focusLines(list) {
+  return list
+    .map((x) => {
+      const own = admin || x.pm === viewer,
+        canEdit = admin || (own && !x.assigned);
+      const date = x.completed || x.due,
+        today = istToday(),
+        label =
+          date === today
+            ? "Today"
+            : date === addDays(today, 1)
+              ? "Tomorrow"
+              : date
+                ? shortDay(date)
+                : "";
+      return (
+        '<div class="priorityLine ' +
+        (x.completed ? "finished" : "") +
+        '"><input type="checkbox" aria-label="Complete ' +
+        esc(x.text) +
+        '" ' +
+        (own ? "" : "disabled ") +
+        (x.completed ? "checked" : "") +
+        ' onchange="changeFocus(' +
+        x.i +
+        ",'" +
+        x.id +
+        '\')"><div class="focusText">' +
+        (canEdit
+          ? btn(esc(x.text), "focusEdit(" + x.i + ",'" + x.id + "')")
+          : esc(x.text)) +
+        (!person || x.assigned
+          ? "<small>" +
+            esc(
+              [
+                !person ? x.pm : "",
+                scopeAll ? regions[x.i] : "",
+                x.assigned ? "Assigned" : "",
+              ]
+                .filter(Boolean)
+                .join(" · "),
+            ) +
+            "</small>"
+          : "") +
+        '</div><span class="' +
+        (!x.completed && date && date < today ? "missed" : "") +
+        '">' +
+        label +
+        "</span></div>"
+      );
+    })
+    .join("");
+}
+function scopeSwitch() {
+  return admin
+    ? '<select class="whoFilter" aria-label="View priorities for" onchange="person=this.value;render()"><option value="">Everyone</option>' +
+        options(
+          rangeTeam().flatMap((i) => teams[i]),
+          person,
+        ) +
+        "</select>"
+    : '<div class="viewPick">' +
+        btn("Mine", "person=viewer;render()", person ? "chosen" : "") +
+        btn(
+          regions[r] + " team",
+          "person='';render()",
+          person ? "" : "chosen",
+        ) +
+        "</div>";
+}
+function focusHome() {
+  const today = istToday(),
+    week = monday(),
+    list = allFocus(),
+    open = list
+      .filter((t) => !t.completed)
+      .sort((a, b) => (a.due || "9999").localeCompare(b.due || "9999")),
+    completed = list
+      .filter((t) => t.completed >= week)
+      .sort((a, b) => b.completed.localeCompare(a.completed));
+  const now = open.filter((x) => !x.due || x.due <= today),
+    later = open.filter((x) => x.due > today);
+  const goals = unique(rangeTeam().map((i) => db[i].goal));
+  const goal =
+    scopeAll && db[0].goal !== db[1].goal
+      ? rangeTeam()
+          .filter((i) => db[i].goal)
+          .map((i) => regions[i] + " · " + db[i].goal)
+          .join("\n")
+      : goals[0];
+  const h = new Date(Date.now() + 19800000).getUTCHours(),
+    greeting =
+      h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+  const heading = admin
+    ? person
+      ? person + "’s priorities"
+      : scopeAll
+        ? "South & West"
+        : regions[r] + " priorities"
+    : greeting + ", " + viewer + ".";
+  $("bar").innerHTML = "";
+  $("foot").textContent = "";
+  $("page").innerHTML =
+    '<section class="focus"><div class="headFocus"><div><small>' +
+    new Date(today + "T12:00Z").toLocaleDateString("en-GB", {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      timeZone: "UTC",
+    }) +
+    "</small><h2>" +
+    esc(heading) +
+    "</h2></div>" +
+    scopeSwitch() +
+    "</div>" +
+    (goal || admin
+      ? '<div class="goal"><div><small>OUR FOCUS</small><p>' +
+        esc(goal || "What are we working towards?") +
+        "</p></div>" +
+        (admin ? btn(goal ? "Edit" : "Set goal", "editGoal()") : "") +
+        "</div>"
+      : "") +
+    (week === today
+      ? btn(
+          "Your Monday recap is ready →",
+          personal() ? "go(0,9)" : "go(r,9)",
+          "mondayLink",
+        )
+      : "") +
+    '<div class="headFocus"><h3>Today</h3>' +
+    (admin ? btn("Assign priority", "focusEdit(r)", "rose") : "") +
+    "</div>" +
+    (!admin
+      ? '<form id="capture"><input name="text" placeholder="What’s your priority?" aria-label="New priority" required maxlength="1200"><input name="due" aria-label="Due date" type="date" value="' +
+        today +
+        '"><button class="rose">Add</button></form>'
+      : "") +
+    focusLines(now) +
+    (!now.length ? '<p class="soft">Nothing due today.</p>' : "") +
+    (later.length ? "<h3>Coming up</h3>" + focusLines(later) : "") +
+    '<details class="doneFold" ' +
+    (completed.length && completed.length <= 3 ? "open" : "") +
+    "><summary>Completed this week <span>" +
+    completed.length +
+    "</span></summary>" +
+    focusLines(completed) +
+    "</details>" +
+    '<div class="focusLinks">' +
+    (scopeAll ? "" : btn("Notes", "go(r,10)")) +
+    btn("View weekly recap →", personal() ? "go(0,9)" : "go(r,9)") +
+    "</div></section>";
+  if ($("capture"))
+    $("capture").onsubmit = (e) => {
+      e.preventDefault();
+      const f = e.target.elements;
+      if (addFocus(f.text.value, viewer, f.due.value)) render();
+    };
+}
+function recapData() {
+  const mon = monday(),
+    prev = addDays(mon, -7),
+    next = addDays(mon, 7),
+    list = allFocus(),
+    label = (x) => (person ? "" : x.pm + " · ") + x.text;
+  const last = list.filter((x) => x.completed >= prev && x.completed < mon),
+    now = list
+      .filter(
+        (x) => x.completed >= mon || (!x.completed && (!x.due || x.due < next)),
+      )
+      .sort((a, b) => (a.due || "9999").localeCompare(b.due || "9999"));
+  const title = person || (scopeAll ? "South & West" : regions[r]),
+    period =
+      shortDay(prev) +
+      " – " +
+      shortDay(addDays(mon, -1)) +
+      "  /  " +
+      shortDay(mon) +
+      " – " +
+      shortDay(addDays(mon, 6));
+  const region = scopeAll ? "All regions" : regions[r],
+    key = JSON.stringify([mon, region, person, state.shared.version, list]);
+  return {
+    title,
+    period,
+    region,
+    key,
+    sections: [
+      ["Last week", last.map(label)],
+      [
+        "This week",
+        now.map(
+          (x) =>
+            label(x) +
+            (x.completed ? " · Done" : x.due ? " · " + shortDay(x.due) : ""),
+        ),
+      ],
+    ],
+  };
+}
+function recapHome() {
+  const t = recapData(),
+    copy = recapCopy?.key === t.key ? recapCopy.text : "";
+  $("bar").innerHTML = "";
+  $("foot").textContent = "";
+  $("page").innerHTML =
+    '<section class="focus"><div class="headFocus">' +
+    scopeSwitch() +
+    '<div class="recapTools">' +
+    btn(
+      recapBusy
+        ? "Writing…"
+        : copy
+          ? "Refresh summary"
+          : "Summarise with Claude",
+      "writeRecap()",
+      "light",
+    ) +
+    btn("Save image", "saveRecap()", "rose") +
+    '</div></div><div class="report"><small>DFP　 /　 WEEKLY RECAP</small><h2>' +
+    esc(t.title) +
+    '</h2><div class="soft">' +
+    t.period +
+    "</div>" +
+    (copy ? '<p class="prose">' + esc(copy) + "</p>" : "") +
+    t.sections
+      .map(
+        ([heading, items]) =>
+          "<h3>" +
+          heading +
+          "</h3>" +
+          (items.length
+            ? items
+                .map((text) => '<p class="point">' + esc(text) + "</p>")
+                .join("")
+            : '<p class="soft">' +
+              (heading === "Last week"
+                ? "No completed priorities recorded."
+                : "No priorities recorded for this week.") +
+              "</p>"),
+      )
+      .join("") +
+    "</div></section>";
+}
+async function writeRecap() {
+  if (recapBusy) return;
+  recapBusy = true;
+  recapHome();
+  try {
+    await pending;
+    if (failure) throw Error(failure);
+    const t = recapData();
+    let device = localStorage.getItem("dfp-device") || crypto.randomUUID();
+    localStorage.setItem("dfp-device", device);
+    const res = await api("recap", { device, region: t.region, person });
+    recapCopy = { key: t.key, text: res.answer };
+  } catch (e) {
+    alert(e.message);
+  } finally {
+    recapBusy = false;
+    if (v === 9) recapHome();
+  }
+}
+async function saveRecap() {
+  await document.fonts.ready;
+  const t = recapData(),
+    canvas = document.createElement("canvas"),
+    ctx = canvas.getContext("2d"),
+    lines = [];
+  let y = 88;
+  function line(text, size, color, weight = 400) {
+    const font = weight + " " + size + "px DM, sans-serif";
+    ctx.font = font;
+    let s = "";
+    for (const w of text.split(/(\s+)/)) {
+      if (ctx.measureText(s + w).width > 912) {
+        lines.push({ s, y, font, color });
+        y += size * 1.45;
+        s = "";
+      }
+      for (const c of w) {
+        if (ctx.measureText(s + c).width > 912) {
+          lines.push({ s, y, font, color });
+          y += size * 1.45;
+          s = "";
+        }
+        s += c;
+      }
+    }
+    lines.push({ s, y, font, color });
+    y += size * 1.45;
+  }
+  line("DFP    /    WEEKLY RECAP", 24, "#c33449", 600);
+  y += 34;
+  line(t.title, 52, "#29272a", 600);
+  line(t.period, 26, "#777178");
+  if (recapCopy?.key === t.key) {
+    y += 40;
+    line(recapCopy.text, 30, "#433b40");
+  }
+  for (const [h, items] of t.sections) {
+    y += 46;
+    line(h, 34, "#242228", 600);
+    y += 8;
+    for (const s of items.length ? items : ["No entries recorded."]) {
+      line("•  " + s, 28, "#454047");
+      y += 12;
+    }
+  }
+  canvas.width = 1080;
+  canvas.height = Math.ceil(y + 60);
+  ctx.fillStyle = "#fffafa";
+  ctx.fillRect(0, 0, 1080, canvas.height);
+  ctx.fillStyle = "#d73850";
+  ctx.fillRect(0, 0, 1080, 12);
+  for (const l of lines) {
+    ctx.fillStyle = l.color;
+    ctx.font = l.font;
+    ctx.fillText(l.s, 80, l.y);
+  }
+  canvas.toBlob((blob) => {
+    if (!blob) return alert("Try a single PM for a shorter recap.");
+    const a = document.createElement("a");
+    a.download = "DFP-" + t.title + "-" + monday() + ".png";
+    a.href = URL.createObjectURL(blob);
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  });
+}
+
 async function loadScope(scope, seq = session) {
   const x = await api("read", { scope });
   if (scope === "private" && seq !== session) return;
@@ -170,10 +690,11 @@ function merge(base, mine, theirs) {
           "vendors",
           "events",
           "logs",
+          "priorities",
         ].includes(k) &&
-        [b[k], m[k], t[k]].every(Array.isArray)
+        [b[k], m[k], t[k]].every((x) => x === undefined || Array.isArray(x))
       ) {
-        value = mergeRows(b[k], m[k], t[k]);
+        value = mergeRows(b[k] || [], m[k] || [], t[k] || []);
         if (!value) return null;
       } else {
         const pick = pickValue(b[k], m[k], t[k]);
@@ -382,7 +903,7 @@ function describe(x) {
 async function historyLog() {
   const seq = session,
     priv = personal() || v === 2;
-  if (priv && !vault) return gate();
+  if (priv && !vault) return signOut();
   await pending;
   if (seq !== session) return;
   try {
@@ -438,58 +959,8 @@ async function historyLog() {
     alert(e.message);
   }
 }
-async function lockPeople() {
-  hideContacts(false);
-  await pending;
-  if (failure) {
-    if (confirm("Discard unsaved changes and lock?")) {
-      failure = "";
-      location.reload();
-    }
-    return;
-  }
-  session++;
-  vault = null;
-  expires = 0;
-  elevated = "";
-  delete state.private;
-  who = [0, 0];
-  draft = {};
-  modal.close();
-  modal.innerHTML = "";
-  audioDialog.close();
-  dismissAudio();
-  window.removeItem = null;
-  render();
-}
-function gate() {
-  $("bar").innerHTML =
-    '<div class="bar placeholder">People &amp; Personal</div>';
-  $("foot").textContent =
-    "One private password opens People in both regions and Personal.";
-  $("page").innerHTML =
-    '<form id="unlock"><h2>Private notes</h2><input type="password" placeholder="Private password" aria-label="Private password" autocomplete="off" required><button class="rose">Unlock</button><p id="warning" role="alert"></p></form>';
-  const form = $("unlock");
-  form.onsubmit = async (e) => {
-    e.preventDefault();
-    const seq = ++session,
-      pass = form.querySelector("input").value;
-    form.reset();
-    form.querySelector("button").disabled = true;
-    try {
-      const result = await api("unlock", { pass });
-      if (seq !== session) return;
-      elevated = result.access;
-      expires = result.exp * 1000;
-      await loadScope("private", seq);
-      if (seq === session) render();
-    } catch (err) {
-      if (seq === session) {
-        $("warning").textContent = err.message;
-        form.querySelector("button").disabled = false;
-      }
-    }
-  };
+function lockPeople() {
+  signOut();
 }
 const D = () => (personal() ? vault?.[2] : db[r]),
   taskView = () => v === 3,
@@ -509,6 +980,12 @@ function notify(t) {
   timer = setTimeout(() => ($("toast").hidden = true), 3300);
 }
 function go(a, b) {
+  if (!admin && (a !== homeRegion || b === 2 || b === 11)) return;
+  if (b !== 9 && b !== 0) scopeAll = false;
+  if (b === 11) scopeAll = true;
+  if (!admin && b === 0 && v !== 9) person = viewer;
+  if (admin && !scopeAll && person && !teams[a]?.includes(person)) person = "";
+
   trackFilter = "";
   hideContacts(false);
   vendorFilter = modelFilter = "";
@@ -523,6 +1000,10 @@ function go(a, b) {
   render();
 }
 function changeRegion(a) {
+  scopeAll = false;
+  person = admin ? "" : viewer;
+  if (a === 2) return go(2, 11);
+
   go(a, a === 2 || personal() || v === 7 ? 0 : v);
 }
 function render() {
@@ -530,42 +1011,66 @@ function render() {
   if (v === 1 || v === 4) syncOrgs();
   save();
   if (vault) keepPeople();
-  $("lock").hidden = !vault;
+  $("lock").hidden = false;
   let b = D(),
     count = b?.tasks.filter((t) => !t.done).length;
   $("side").innerHTML =
-    '<div class="box"><strong>Regions</strong>' +
-    regions
-      .map(
-        (s, i) =>
-          (i === 2 ? '</div><div class="box">' : "") +
-          btn(
-            s,
-            "changeRegion(" + i + ")",
-            i === r && v !== 7 ? "selected" : "",
-          ),
+    '<div class="box askSide">' +
+    btn("Ask DFP", "go(" + homeRegion + ",7)", v === 7 ? "selected" : "") +
+    '</div><div class="box regionBox">' +
+    (admin
+      ? btn(
+          "Combined",
+          "combinedHome()",
+          scopeAll && !personal() ? "selected" : "",
+        )
+      : "") +
+    [0, 1]
+      .filter(onTeam)
+      .map((i) =>
+        btn(
+          regions[i],
+          "changeRegion(" + i + ")",
+          !scopeAll && r === i && v !== 7 ? "selected" : "",
+        ),
       )
       .join("") +
-    "</div>";
-  $("side").insertAdjacentHTML(
-    "afterbegin",
-    '<div class="box askSide">' +
-      btn("Ask DFP", "go(0,7)", v === 7 ? "selected" : "") +
-      "</div>",
-  );
+    "</div>" +
+    (admin
+      ? '<div class="box">' +
+        btn("Personal", "changeRegion(2)", personal() ? "selected" : "") +
+        "</div>"
+      : "");
   if (v === 7) return askView();
-  $("tabs").innerHTML = (personal() ? [3, 0] : [0, 1, 4, 5, 2, 8])
+  const tabs = personal()
+    ? [11, 3, 0]
+    : admin
+      ? [0, 9, 1, 4, 5, 2]
+      : [0, 9, 1, 4, 5];
+  $("tabs").innerHTML = tabs
     .map((i) =>
       btn(
-        (personal() ? (i ? "To-do" : "Feedback received") : labels[i]) +
-          (i === 3 && count ? "<em>" + count + "</em>" : ""),
+        personal()
+          ? i === 11
+            ? "Assignments"
+            : i === 3
+              ? "To-do"
+              : "Feedback received"
+          : labels[i],
         "go(r," + i + ")",
-        v === i ? "active" : "",
+        v === i || (v === 10 && i === 0) ? "active" : "",
       ),
     )
     .join("");
+  if (v === 11 || (!personal() && v === 0)) return focusHome();
+  if (v === 9) return recapHome();
+  if (v === 10)
+    $("tabs").insertAdjacentHTML(
+      "beforeend",
+      btn("Back to priorities", "go(r,0)", "end"),
+    );
   $("tabs").scrollLeft = 0;
-  if (v === 1 || v >= 4) {
+  if ([1, 4, 5].includes(v)) {
     $("foot").textContent = "";
     $("bar").innerHTML =
       '<div class="bar box"><input id="query" type="search" aria-label="Search" placeholder="' +
@@ -583,7 +1088,7 @@ function render() {
     return;
   }
   if ((v === 2 || personal()) && !vault) {
-    gate();
+    signOut();
     return;
   }
   if (v === 2 && !book().people.length) {
@@ -1773,6 +2278,7 @@ document.addEventListener("visibilitychange", () => {
 });
 window.addEventListener("pagehide", () => hideContacts(false));
 function toggleContacts() {
+  if (!admin) return;
   if (revealed) {
     hideContacts();
     return;
@@ -1816,6 +2322,7 @@ function toggleContacts() {
   };
 }
 function editVisibleContact(id) {
+  if (!admin) return;
   if (!revealed) return toggleContacts();
   const active = revealed,
     region = r;
@@ -2474,7 +2981,7 @@ function changeTrack(i, f, val) {
 function tools33() {
   return (
     btn("Import CSV", "importTrack()", "light") +
-    btn(padlock + "Export CSV", "exportTrack()", "light") +
+    (admin ? btn(padlock + "Export CSV", "exportTrack()", "light") : "") +
     btn("Delete", "deleteTrack()", "light")
   );
 }
@@ -2862,40 +3369,23 @@ function pickRows(on) {
     .forEach((x) => (x.checked = on));
   $("purge").oninput();
 }
-function dashboard() {
-  const metrics = [];
-  db.slice(0, 2).forEach((b, i) => {
-    if (askRegion !== "All regions" && askRegion !== regions[i]) return;
-    const count = (label, n) => metrics.push([regions[i] + " · " + label, n]);
-    count("NGOs", b.orgs.length);
-    count("Centres", b.centres.length);
-    count("Overdue Cost IDs", asRows("cost", b).filter(lateCost).length);
-    count(
-      "Open queries",
-      asRows("query", b).filter((x) => x.status === "Open").length,
-    );
-    count(
-      "Communications pending",
-      asRows("message", b).filter(
-        (x) => x.mail !== "Yes" && x.whatsapp !== "Yes",
-      ).length,
-    );
-    count(
-      "Open vendor issues",
-      (b.vendors || []).filter((x) => x.status === "Open").length,
-    );
-    count("Compliance entries", asRows("compliance", b).length);
-    count(
-      "Visits completed",
-      asRows("pipeline", b).filter((x) => x.stage === stages[2]).length,
-    );
-  });
-  asked = askRegion;
-  answerData = { metrics, answer: "Live totals · No AI credits used" };
-  drawAnswer();
+async function dashboard() {
+  const region = askRegion;
+  try {
+    const x = await api("dashboard", { region });
+    if (v !== 7 || askMode !== "Dashboard" || region !== askRegion) return;
+    asked = region;
+    answerData = {
+      metrics: x.metrics,
+      answer: "Live totals · No AI credits used",
+    };
+    drawAnswer();
+  } catch (e) {
+    notify(e.message);
+  }
 }
 function sheet() {
-  if (v === 4 || v === 8) return operations();
+  if (v === 4) return operations();
   if (v === 5) return schoolView();
   const ops = false;
   const orgs = D()
@@ -2987,7 +3477,7 @@ function sheet() {
 
   const actions =
     btn("Import CSV", "uploadCSV()", "light") +
-    btn(padlock + "Export CSV", "contactPrompt()", "light") +
+    (admin ? btn(padlock + "Export CSV", "contactPrompt()", "light") : "") +
     btn("Delete", "deleteDirectory()", "light") +
     btn("Add", "addMenu()", "rose");
   let rows = "";
@@ -3069,14 +3559,16 @@ function sheet() {
         "PM",
         "NGO",
         "State",
-        "Head & contact " +
-          '<button class="eye" title="' +
-          (revealed ? "Hide contacts" : "Show contacts") +
-          '" aria-label="' +
-          (revealed ? "Hide contacts" : "Show contacts") +
-          '" onclick="toggleContacts()">' +
-          eye +
-          "</button>",
+        !admin
+          ? "Head & contact"
+          : "Head & contact " +
+            '<button class="eye" title="' +
+            (revealed ? "Hide contacts" : "Show contacts") +
+            '" aria-label="' +
+            (revealed ? "Hide contacts" : "Show contacts") +
+            '" onclick="toggleContacts()">' +
+            eye +
+            "</button>",
         "Context",
         "Notes",
       ],
@@ -3659,6 +4151,12 @@ function searchAll(scope = false) {
       ]);
   else
     all = db.flatMap((b, i) => [
+      ...(b.priorities || []).map((x) => [
+        i,
+        x.id,
+        x.pm + " · Priority",
+        x.text,
+      ]),
       ...(b.schools || []).map((x) => [
         i,
         x.id,
@@ -3724,6 +4222,26 @@ function jump(id, i = r, priv = false) {
   modal.close();
   if (!priv && i !== 2) {
     let b = db[i];
+    const match = b.priorities?.find((x) => x.id === id);
+    if (match) {
+      scopeAll = false;
+      go(i, 0);
+      person = match.pm === viewer || admin ? match.pm : "";
+      render();
+      pop(
+        match.pm + " · Priority",
+        "<p>" +
+          esc(match.text) +
+          "</p><small>" +
+          esc(
+            match.completed
+              ? "Completed " + match.completed
+              : match.due || "Open",
+          ) +
+          "</small>",
+      );
+      return;
+    }
     const school = b.schools?.find((x) => x.id === id);
     if (school) {
       best = school.best;
@@ -3732,7 +4250,7 @@ function jump(id, i = r, priv = false) {
       schoolEdit(id);
       return;
     }
-    if (b.notes.some((n) => n.id === id)) go(i, 0);
+    if (b.notes.some((n) => n.id === id)) go(i, 10);
     else {
       go(i, 1);
       historyOf(id);
@@ -3768,12 +4286,14 @@ function usageText(x) {
 }
 function sourceOpen(i) {
   const x = answerData.sources[i];
+  if (!onTeam(x.i) || x.type === "Priority")
+    return pop(x.type, "<p>" + esc(x.text) + "</p>");
   const log = db[x.i].logs?.find((t) => t.id === x.id);
   const k =
     log?.kind ||
     (x.type === "Vendor" ? "feedback" : x.type === "Event" ? "event" : null);
   if (!k) return jump(x.id, x.i);
-  go(x.i, k === "query" ? 8 : 4);
+  go(x.i, 4);
   if (k !== "query") {
     const g = groups.findIndex((a) => a.includes(k));
     opSwitch(g, groups[g].indexOf(k));
