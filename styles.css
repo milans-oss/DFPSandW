@@ -1992,3 +1992,178 @@ dialog {
 .dataGrid:has(input[type="date"]) {
   min-width: 660px;
 }
+h1:before {
+  display: none;
+}
+.mapLogo {
+  padding: 0;
+  display: inline-flex;
+  background: none;
+  flex: none;
+}
+.mapLogo img {
+  width: 54px;
+  height: 61px;
+  filter: drop-shadow(0 2px 2px #19223b14);
+  transition: transform 0.18s;
+}
+.mapLogo:hover img {
+  transform: scale(1.07);
+}
+.mapBig {
+  display: block;
+  width: min(100%, 350px);
+  margin: 0 auto;
+}
+.summary33 {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: #626471;
+  margin: 0 0 16px;
+  max-height: 90px;
+  overflow: auto;
+}
+.summary33 button {
+  padding: 5px 10px;
+  border: 1px solid #e6e6eb;
+  border-radius: 9px;
+}
+.dataGrid input[type="month"] {
+  width: 100%;
+  min-width: 155px;
+  height: 36px;
+  padding: 4px 7px;
+  font: inherit;
+  border: 1px solid #e3e3ea;
+  border-radius: 9px;
+  background: white;
+  color: inherit;
+}
+.dataGrid:has(input[type="month"]) {
+  min-width: 760px;
+}
+.dueLate {
+  color: #bc173a;
+  font-weight: 600;
+  display: block;
+  margin-top: 3px;
+}
+td:has(.dueLate) input[type="month"] {
+  background: #fff0f3;
+  color: #bc173a;
+  border-color: #fac6d0;
+}
+.deleteRows {
+  max-height: 42vh;
+  overflow: auto;
+}
+.deleteRows label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 0;
+  border-bottom: 1px solid #eee;
+  overflow-wrap: anywhere;
+}
+.deleteRows input {
+  width: 16px;
+  flex: none;
+  height: 16px;
+}
+.toolbar select {
+  max-width: 210px;
+}
+nav {
+  flex-wrap: wrap;
+  height: auto;
+}
+nav button {
+  white-space: nowrap;
+}
+.opsNav,
+.opsNav .segments,
+.opsNav .modes {
+  flex-wrap: wrap;
+}
+@media (max-width: 700px) {
+  aside .box:first-child {
+    flex: 1;
+  }
+  aside .box:nth-child(2) {
+    flex: 2;
+  }
+  .mapLogo img {
+    width: 35px;
+    height: 42px;
+  }
+  h1 {
+    gap: 6px;
+  }
+  .opsNav .modes button {
+    padding: 6px;
+    font-size: 12px;
+  }
+  .toolbar select {
+    max-width: 145px;
+  }
+}
+[hidden] {
+  display: none !important;
+}
+@media (max-width: 700px) {
+  .dataWrap table.dataGrid:has(td[data-field]) {
+    display: block;
+    min-width: 0;
+    width: 100%;
+  }
+  .dataGrid:has(td[data-field]) :is(thead, colgroup) {
+    display: none;
+  }
+  .dataGrid:has(td[data-field]) tbody {
+    display: block;
+  }
+  .dataGrid tr:has(td[data-field]) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 14px;
+    padding: 14px;
+    border-bottom: 1px solid #e7e8ed;
+  }
+  .dataGrid tr:has(td[data-field]):last-child {
+    border: 0;
+  }
+  .dataGrid tr td[data-field] {
+    padding: 0;
+    min-width: 0;
+    grid-column: 1/-1;
+    border: 0;
+  }
+  .dataGrid
+    tr
+    td:is(
+      [data-field="mail"],
+      [data-field="whatsapp"],
+      [data-field="out"],
+      [data-field="done"],
+      [data-field="status"],
+      [data-field="date"]
+    ) {
+    grid-column: auto;
+  }
+  .dataGrid td[data-field]:before {
+    display: block;
+    content: attr(data-caption);
+    font-size: 11px;
+    color: #777981;
+    margin-bottom: 3px;
+  }
+  .dataGrid td[data-field] .datum {
+    padding: 0;
+  }
+  .dataGrid td[data-field] input[type="checkbox"] {
+    width: 20px;
+    height: 20px;
+  }
+}

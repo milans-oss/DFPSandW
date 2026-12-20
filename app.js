@@ -21,6 +21,8 @@ const regions = ["South", "West", "Personal"],
     "Operations",
     "DFP 2.0",
     "Vendors",
+    "Ask DFP",
+    "NGO queries & requests",
   ],
   fmt = (d, opt) => new Date(d).toLocaleDateString("en-GB", opt),
   day = (d) => fmt(d, { weekday: "long", day: "numeric", month: "long" }),
@@ -167,6 +169,7 @@ function merge(base, mine, theirs) {
           "schools",
           "vendors",
           "events",
+          "logs",
         ].includes(k) &&
         [b[k], m[k], t[k]].every(Array.isArray)
       ) {
@@ -506,8 +509,7 @@ function notify(t) {
   timer = setTimeout(() => ($("toast").hidden = true), 3300);
 }
 function go(a, b) {
-  signedView = false;
-  docFilter = signedOn = "";
+  trackFilter = "";
   hideContacts(false);
   vendorFilter = modelFilter = "";
   session++;
@@ -546,13 +548,13 @@ function render() {
       .join("") +
     "</div>";
   $("side").insertAdjacentHTML(
-    "beforeend",
+    "afterbegin",
     '<div class="box askSide">' +
       btn("Ask DFP", "go(0,7)", v === 7 ? "selected" : "") +
       "</div>",
   );
   if (v === 7) return askView();
-  $("tabs").innerHTML = (personal() ? [3, 0] : [0, 1, 4, 5, 2])
+  $("tabs").innerHTML = (personal() ? [3, 0] : [0, 1, 4, 5, 2, 8])
     .map((i) =>
       btn(
         (personal() ? (i ? "To-do" : "Feedback received") : labels[i]) +
@@ -567,10 +569,10 @@ function render() {
     $("foot").textContent = "";
     $("bar").innerHTML =
       '<div class="bar box"><input id="query" type="search" aria-label="Search" placeholder="' +
-      (v === 6 || (v === 4 && !group && section === 3)
-        ? "Search vendor feedback…"
-        : v === 4 && group && !section
-          ? "Search NGO or date…"
+      (v === 8
+        ? "Search queries and requests…"
+        : v === 4
+          ? "Search " + kinds[kindNow()][0].toLowerCase() + "…"
           : v === 5
             ? "Search schools or states…"
             : "Search NGOs, PMs or notes…") +
@@ -1348,6 +1350,7 @@ function profile(id) {
       else D().orgs.push(a);
       a.ngo = x.ngo;
       a.pm = x.pm;
+      if (o && a.vendor !== x.vendor) a.hideSupply = false;
       a.vendor =
         vendorNames().find((n) => norm(n) === norm(x.vendor)) || x.vendor;
       a.model = x.model;
@@ -1454,7 +1457,14 @@ function schoolEdit(id) {
   const states = unique([
     ...schoolList().map((x) => x.state),
     ...(r
-      ? ["Maharashtra", "Gujarat", "Goa", "Rajasthan", "Madhya Pradesh"]
+      ? [
+          "Maharashtra",
+          "Gujarat",
+          "Goa",
+          "Rajasthan",
+          "Madhya Pradesh",
+          "Daman and Diu",
+        ]
       : [
           "Karnataka",
           "Tamil Nadu",
@@ -1462,6 +1472,8 @@ function schoolEdit(id) {
           "Telangana",
           "Kerala",
           "Puducherry",
+          "Lakshadweep",
+          "Andaman and Nicobar Islands",
         ]),
   ]);
   form(
@@ -1529,8 +1541,24 @@ function schoolView() {
     states = unique([
       ...pool.map((x) => x.state),
       ...(r
-        ? ["Maharashtra", "Gujarat", "Goa", "Rajasthan", "Madhya Pradesh"]
-        : ["Karnataka", "Kerala", "Tamil Nadu", "Telangana", "Andhra Pradesh"]),
+        ? [
+            "Maharashtra",
+            "Gujarat",
+            "Goa",
+            "Rajasthan",
+            "Madhya Pradesh",
+            "Daman and Diu",
+          ]
+        : [
+            "Karnataka",
+            "Kerala",
+            "Tamil Nadu",
+            "Telangana",
+            "Andhra Pradesh",
+            "Puducherry",
+            "Lakshadweep",
+            "Andaman and Nicobar Islands",
+          ]),
     ]);
   const list = pool
     .filter(
@@ -1544,6 +1572,7 @@ function schoolView() {
       (a, b) => a.state.localeCompare(b.state) || a.name.localeCompare(b.name),
     );
   const selected = list.filter((x) => best || x.stage === stages[stage]);
+  visible = selected;
   const modes = ["New partnership pipeline", "Best school repository"]
     .map((x, i) =>
       btn(
@@ -1608,6 +1637,7 @@ function schoolView() {
       locationFilter,
       "locationFilter=this.value;schoolView()",
     ) +
+    tools33() +
     btn("New school", "schoolEdit()", "rose") +
     "</div></div>" +
     toggles +
@@ -1684,7 +1714,14 @@ const stateNames = () =>
     ...D().orgs.map((o) => o.state),
     ...D().centres.map((c) => c.state),
     ...(r
-      ? ["Maharashtra", "Gujarat", "Goa", "Rajasthan", "Madhya Pradesh"]
+      ? [
+          "Maharashtra",
+          "Gujarat",
+          "Goa",
+          "Rajasthan",
+          "Madhya Pradesh",
+          "Daman and Diu",
+        ]
       : [
           "Karnataka",
           "Tamil Nadu",
@@ -1692,6 +1729,8 @@ const stateNames = () =>
           "Telangana",
           "Kerala",
           "Puducherry",
+          "Lakshadweep",
+          "Andaman and Nicobar Islands",
         ]),
   ]);
 function stateField(value) {
@@ -1932,6 +1971,7 @@ function deleteDirectory(id) {
       centreIds = new Set(data.getAll("centre"));
     for (const o of b.orgs)
       if (orgIds.has(o.id)) for (const c of childrenOf(o)) centreIds.add(c.id);
+    if (b.logs) b.logs = b.logs.filter((t) => !orgIds.has(t.link));
     b.events = (b.events || []).filter((e) => !orgIds.has(e.org));
     b.orgs = b.orgs.filter((o) => !orgIds.has(o.id));
     b.centres = b.centres.filter((c) => !centreIds.has(c.id));
@@ -1950,273 +1990,6 @@ function selectDelete(flag) {
   });
   f.dispatchEvent(new Event("input"));
 }
-const vendorRows = () => D().vendors || [];
-let vendorFilter = "";
-function feedbackNames() {
-  return unique(vendorRows().map((x) => x.vendor));
-}
-function vendorEdit(id) {
-  const x = vendorRows().find((a) => a.id === id);
-  form(
-    x ? "Edit feedback" : "Vendor feedback",
-    field("vendor", "Vendor", x?.vendor || vendorFilter).replace(
-      "<input ",
-      '<input list="feedbackNames" ',
-    ) +
-      '<datalist id="feedbackNames">' +
-      options(feedbackNames()) +
-      "</datalist>" +
-      field("feedback", "Feedback or request", x?.feedback, "area") +
-      field("date", "Date", x?.date || istToday(), "date") +
-      pick(
-        "status",
-        "Status",
-        ["Open", "Resolved", "Positive feedback"],
-        x?.status,
-      ),
-    (o) => {
-      if (!o.vendor || !o.feedback) return false;
-      o.vendor =
-        feedbackNames().find((n) => norm(n) === norm(o.vendor)) || o.vendor;
-      if (x) Object.assign(x, o);
-      else
-        (D().vendors ??= []).push({
-          id: uid(),
-          ngo: "",
-          centre: "",
-          state: "",
-          category: "",
-          ...o,
-        });
-      vendorFilter = filter = "";
-    },
-    x
-      ? () => {
-          D().vendors = vendorRows().filter((a) => a !== x);
-          vendorFilter = "";
-        }
-      : null,
-  );
-}
-function vendorView(nav = "") {
-  const rows = vendorRows()
-    .filter(
-      (x) =>
-        (!vendorFilter || x.vendor === vendorFilter) &&
-        norm(
-          [
-            x.vendor,
-            x.feedback,
-            x.status,
-            x.date,
-            x.ngo,
-            x.centre,
-            x.state,
-            x.category,
-          ].join(" "),
-        ).includes(norm(filter)),
-    )
-    .sort((a, b) => b.date.localeCompare(a.date));
-  const names = ["Vendor", "Feedback or request", "Date", "Status"];
-  const body = rows
-    .map((x) => {
-      const info = [x.ngo, x.centre, x.state, x.category]
-        .filter(Boolean)
-        .join(" · ");
-      return (
-        "<tr>" +
-        [x.vendor, x.feedback, x.date, x.status]
-          .map(
-            (t, i) =>
-              "<td>" +
-              cellButton(
-                names[i],
-                "vendorEdit('" + x.id + "')",
-                t,
-                !i ? "dark" : i === 3 && t === "Resolved" ? "positive" : "",
-              ) +
-              (!i && info ? "<small>" + esc(info) + "</small>" : "") +
-              "</td>",
-          )
-          .join("") +
-        "</tr>"
-      );
-    })
-    .join("");
-  $("page").innerHTML =
-    nav +
-    '<div class="toolbar"><div>' +
-    choice(
-      "All vendors",
-      feedbackNames(),
-      vendorFilter,
-      "vendorFilter=this.value;sheet()",
-    ) +
-    "</div>" +
-    btn("Add feedback", "vendorEdit()", "rose") +
-    "</div>" +
-    table(names, body, [24, 43, 16, 17]) +
-    (body ? "" : empty("No matching feedback."));
-}
-let signedView = false,
-  docFilter = "",
-  signedOn = "";
-function setSigned(flag) {
-  signedView = flag;
-  signedOn = filter = "";
-  render();
-}
-function signDoc(id, key, checked) {
-  const o = recordById(id),
-    d = key === "mou" ? "mouDate" : "addDate";
-  o[key] = checked ? "Signed" : "Pending";
-  o[d] = checked ? o[d] || istToday() : "";
-  o.updated = Date.now();
-  render();
-}
-function agreements(nav, orgs) {
-  const docs = [
-    ["mou", "MoU", "mouDate"],
-    ["addendum", "Addendum", "addDate"],
-  ];
-  const rows = orgs.flatMap((o) =>
-    docs
-      .filter(
-        ([k, label, d]) =>
-          norm([o.ngo, label, o[d]].join(" ")).includes(norm(filter)) &&
-          (!docFilter || docFilter === label) &&
-          o[k] !== "Not applicable" &&
-          (o[k] === "Signed") === signedView &&
-          (!signedOn || o[d] === signedOn),
-      )
-      .map(([k, label, d]) => ({ o, k, label, d })),
-  );
-  if (signedView)
-    rows.sort((a, b) => (b.o[b.d] || "").localeCompare(a.o[a.d] || ""));
-  const body = rows
-    .map(({ o, k, label, d }) => {
-      const edit = "editAgreement('" + o.id + "','" + k + "')";
-      return (
-        "<tr><td>" +
-        cellButton("Edit " + label, edit, o.ngo, "dark") +
-        "</td><td>" +
-        cellButton(label, edit, label) +
-        "</td><td>" +
-        cellButton("Signing date", edit, o[d] || "—") +
-        "</td>" +
-        (signedView ? "<td>" + elapsed(o[d]) + "</td>" : "") +
-        '<td><input type="checkbox" aria-label="' +
-        esc(label + " signed for " + o.ngo) +
-        '" ' +
-        (signedView ? "checked" : "") +
-        " onchange=\"signDoc('" +
-        o.id +
-        "','" +
-        k +
-        "',this.checked)\"></td></tr>"
-      );
-    })
-    .join("");
-  $("page").innerHTML =
-    nav +
-    '<div class="toolbar"><div>' +
-    choice(
-      "All documents",
-      ["MoU", "Addendum"],
-      docFilter,
-      "docFilter=this.value;sheet()",
-    ) +
-    (signedView
-      ? '<input type="date" aria-label="Filter by signing date" value="' +
-        esc(signedOn) +
-        '" onchange="signedOn=this.value;sheet()">'
-      : "") +
-    '</div><div class="segments">' +
-    btn("Pending", "setSigned(false)", !signedView ? "on" : "") +
-    btn("Signed", "setSigned(true)", signedView ? "on" : "") +
-    "</div></div>" +
-    table(
-      [
-        "NGO",
-        "Document",
-        "Signing date",
-        ...(signedView ? ["Elapsed"] : []),
-        "Signed",
-      ],
-      body,
-      signedView ? [34, 17, 18, 19, 12] : [42, 22, 23, 13],
-    ) +
-    (body
-      ? ""
-      : empty(
-          signedView
-            ? "No matching signed documents."
-            : "No matching pending documents.",
-        ));
-}
-function editAgreement(id, key) {
-  const o = recordById(id),
-    d = key === "mou" ? "mouDate" : "addDate";
-  form(
-    o.ngo + " · " + (key === "mou" ? "MoU" : "Addendum"),
-    field(d, "Signing date", o[d], "date", false) +
-      pick(
-        "signed",
-        "Signed",
-        ["No", "Yes"],
-        o[key] === "Signed" ? "Yes" : "No",
-      ) +
-      (o.until || o.legal
-        ? '<p class="sub">' +
-          esc(
-            [o.until && "Valid until " + o.until, o.legal]
-              .filter(Boolean)
-              .join(" · "),
-          ) +
-          "</p>"
-        : ""),
-    (x) => {
-      const done = x.signed === "Yes";
-      o[key] = done ? "Signed" : "Pending";
-      o[d] = done ? x[d] || istToday() : "";
-      o.updated = Date.now();
-    },
-  );
-  const f = $("edit").elements;
-  f[d].max = istToday();
-  f[d].onchange = () => {
-    if (f[d].value) f.signed.value = "Yes";
-  };
-}
-const models = ["Raw material", "Cooked meal"],
-  tabsOps = [
-    ["Purchase orders", "Vendors", "Rebidding", "Vendor feedback"],
-    ["MoUs & addendums", "Other compliance", "Events"],
-  ];
-let group = 0,
-  section = 0,
-  modelFilter = "";
-function opSwitch(g, s) {
-  signedView = false;
-  docFilter = signedOn = "";
-  group = g;
-  section = s;
-  filter =
-    locationFilter =
-    vendorFilter =
-    pmFilter =
-    modelFilter =
-    condition =
-      "";
-  render();
-}
-function vendorNames() {
-  return unique(D().orgs.map((o) => o.vendor)).filter(
-    (n, i, a) => a.findIndex((x) => norm(n) === norm(x)) === i,
-  );
-}
-const istToday = () =>
-  new Date(Date.now() + 19800000).toISOString().slice(0, 10);
 function elapsed(s) {
   if (!s) return "—";
   const n = Math.round((Date.parse(istToday()) - Date.parse(s)) / 86400000);
@@ -2229,318 +2002,902 @@ function elapsed(s) {
         (Math.abs(n) === 1 ? " day" : " days") +
         (n > 0 ? " ago" : "");
 }
-function opUpdate(id, key, value) {
-  const o = recordById(id);
-  o[key] = value;
-  o.updated = Date.now();
-  save();
-}
-const checks = (o, key, label, yes) =>
-  '<input aria-label="' +
-  label +
-  '" type="checkbox" ' +
-  (yes ? "checked" : "") +
-  " onchange=\"opUpdate('" +
-  o.id +
-  "','" +
-  key +
-  "',this.checked?'" +
-  (key === "cost" ? "Raised" : "Yes") +
-  "':'" +
-  (key === "cost" ? "Pending" : "No") +
-  "')\">";
-function chooseBid() {
+function coverage() {
   pop(
-    "Rebidding",
-    '<label>NGO<select id="bidOrg"><option value="">Select NGO</option>' +
-      D()
-        .orgs.slice()
-        .sort((a, b) => a.ngo.localeCompare(b.ngo))
-        .map((o) => '<option value="' + o.id + '">' + esc(o.ngo) + "</option>")
-        .join("") +
-      "</select></label>",
-  );
-  $("bidOrg").onchange = (e) => {
-    if (e.target.value) opForm(e.target.value);
-  };
-}
-function opForm(id) {
-  const o = recordById(id);
-  let html;
-  if (!group)
-    html =
-      field("bidNote", "Reason for rebidding", o.bidNote, "area", false) +
-      field("bidDate", "Form submitted", o.bidDate, "date", false) +
-      pick(
-        "bidOut",
-        "Out for bidding",
-        ["No", "Yes"],
-        o.bidOut || (o.bid === "Completed" ? "Yes" : "No"),
-      ) +
-      pick(
-        "bidDone",
-        "Bid completed",
-        ["No", "Yes"],
-        o.bidDone || (o.bid === "Completed" ? "Yes" : "No"),
-      );
-  else
-    html =
-      field(
-        "compliance",
-        "Compliance and follow-ups",
-        o.compliance,
-        "area",
-        false,
-      ) +
-      field(
-        "reviewDate",
-        "Tracked since",
-        o.reviewDate || istToday(),
-        "date",
-        false,
-      );
-  form(o.ngo, html, (x) => {
-    if (!group) {
-      x.bid =
-        x.bidDone === "Yes"
-          ? "Completed"
-          : x.bidOut === "Yes"
-            ? "In progress"
-            : "Requested";
-      filter =
-        vendorFilter =
-        pmFilter =
-        locationFilter =
-        modelFilter =
-        condition =
-          "";
-    }
-    Object.assign(o, x, { updated: Date.now() });
-  });
-}
-function eventEdit(id) {
-  const event = (D().events || []).find((e) => e.id === id);
-  form(
-    event ? "Edit event" : "New event",
-    pick(
-      "org",
-      "NGO",
-      unique(D().orgs.map((o) => o.ngo)),
-      D().orgs.find((o) => o.id === event?.org)?.ngo,
-    ) +
-      field("title", "Event", event?.title) +
-      field("date", "Date", event?.date, "date") +
-      field("context", "Context", event?.context, "area", false) +
-      field("text", "Notes", event?.text, "area", false),
-    (x) => {
-      const o = D().orgs.find((o) => o.ngo === x.org);
-      if (!o || !x.title) return false;
-      x.org = o.id;
-      if (event) Object.assign(event, x);
-      else (D().events ??= []).push({ ...x, id: uid() });
-    },
-    event ? () => (D().events = D().events.filter((e) => e !== event)) : null,
+    "South & West",
+    '<img class="mapBig" src="./india.svg" alt="DFP coverage highlighted in red"><p>Andhra Pradesh · Goa · Gujarat · Karnataka · Kerala · Madhya Pradesh · Maharashtra · Rajasthan · Tamil Nadu · Telangana</p><p>Andaman and Nicobar Islands · Daman and Diu · Lakshadweep · Puducherry</p><small>Territory markers enlarged. Adapted from <a href="https://mapsvg.com/maps/india">MapSVG</a> via @svg-maps/india · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></small>',
   );
 }
-function operations(orgs, tools) {
-  const nav =
-    '<div class="opsNav"><div class="modes">' +
-    ["Supply", "Compliance"]
-      .map((s, i) =>
-        btn(s, "opSwitch(" + i + ",0)", i === group ? "mode on" : "mode"),
-      )
-      .join("") +
-    '</div><div class="segments">' +
-    tabsOps[group]
-      .map((s, i) =>
-        btn(s, "opSwitch(" + group + "," + i + ")", i === section ? "on" : ""),
-      )
-      .join("") +
-    "</div></div>";
-  if (group && !section)
-    return agreements(
-      nav,
-      [...D().orgs].sort((a, b) => a.ngo.localeCompare(b.ngo)),
+const models = ["Raw material", "Cooked meal"],
+  istToday = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+function vendorNames() {
+  return unique(D().orgs.map((o) => o.vendor));
+}
+const groups = [
+  ["cost", "suppliers", "bid", "feedback"],
+  ["compliance"],
+  ["event"],
+  ["message"],
+];
+const kinds = {
+  cost: ["Purchase orders", "Cost ID", "ngo vendor raised due"],
+  suppliers: ["Vendors", "Vendor", "vendor model ngo"],
+  bid: ["Rebidding", "Rebidding", "ngo reason submitted out done"],
+  feedback: ["Vendor feedback", "Feedback", "vendor feedback date status"],
+  compliance: ["Compliance", "Compliance", "ngo follow date"],
+  event: ["Events", "Event", "ngo title date context notes"],
+  message: ["Communication", "Communication", "message ngo pm mail whatsapp"],
+  query: [
+    "Queries & requests",
+    "Query or request",
+    "ngo category query date status reply",
+  ],
+  pipeline: [
+    "Pipeline",
+    "School",
+    "name state stage reached scheduled visit details",
+  ],
+  best: ["Repository", "School", "name state details"],
+};
+const fields = {
+  ngo: "NGO",
+  vendor: "Vendor",
+  raised: "Cost ID",
+  due: "Next Cost ID due",
+  model: "Meal model",
+  reason: "Reason",
+  submitted: "Form submitted",
+  out: "Out for bidding",
+  done: "Bid completed",
+  feedback: "Feedback or request",
+  date: "Date",
+  status: "Status",
+  follow: "Compliance and follow-up",
+  title: "Event",
+  context: "Context",
+  notes: "Notes",
+  message: "Message",
+  pm: "PM",
+  mail: "Email",
+  whatsapp: "WhatsApp",
+  category: "Topic",
+  query: "Query or request",
+  reply: "Response",
+  name: "School",
+  state: "State",
+  stage: "Stage",
+  reached: "Contacted",
+  scheduled: "Visit scheduled",
+  visit: "Visit date",
+  details: "Details",
+};
+const checks33 = [
+    "raised",
+    "out",
+    "done",
+    "mail",
+    "whatsapp",
+    "reached",
+    "scheduled",
+  ],
+  dates33 = ["date", "submitted", "visit"];
+let group = 0,
+  section = 0,
+  modelFilter = "",
+  trackFilter = "",
+  visible = [],
+  vendorFilter = "";
+const kindNow = () =>
+  v === 8
+    ? "query"
+    : v === 5
+      ? best
+        ? "best"
+        : "pipeline"
+      : groups[group][section];
+const keysFor = (k) => kinds[k][2].split(" ");
+function opSwitch(g, s) {
+  group = g;
+  section = s;
+  trackFilter =
+    filter =
+    locationFilter =
+    vendorFilter =
+    pmFilter =
+    modelFilter =
+    condition =
+      "";
+  render();
+}
+function asRows(k, b = D()) {
+  let a = (b.logs || [])
+    .filter((x) => x.kind === k)
+    .map((x) => ({
+      ...x,
+      origin: "logs",
+      ngo: b.orgs.find((o) => o.id === x.link)?.ngo || x.ngo,
+    }));
+  const mapped = (o, data) =>
+    a.push({ ...data, ngo: o.ngo, id: o.id, origin: "org" });
+  for (const o of b.orgs) {
+    if (k === "cost" && !o.hideCost)
+      mapped(o, {
+        vendor: o.vendor || "",
+        raised: o.cost === "Raised" ? "Yes" : "No",
+        due: (o.nextCost || "").slice(0, 7),
+      });
+    if (k === "suppliers" && o.vendor && !o.hideSupply)
+      mapped(o, { vendor: o.vendor, model: o.model });
+    if (
+      k === "bid" &&
+      (o.bidNote ||
+        o.bidDate ||
+        o.bidOut ||
+        o.bidDone ||
+        (o.bid && o.bid !== "Not initiated"))
+    )
+      mapped(o, {
+        reason: o.bidNote,
+        submitted: o.bidDate,
+        out: o.bidOut || "No",
+        done: o.bidDone || (o.bid === "Completed" ? "Yes" : "No"),
+      });
+    if (k === "compliance" && o.compliance)
+      mapped(o, { follow: o.compliance, date: o.reviewDate });
+  }
+  if (k === "feedback")
+    a.push(...(b.vendors || []).map((x) => ({ ...x, origin: "vendors" })));
+  if (k === "event")
+    a.push(
+      ...(b.events || []).map((x) => ({
+        ...x,
+        origin: "events",
+        ngo: b.orgs.find((o) => o.id === x.org)?.ngo || x.ngo,
+        notes: x.text,
+      })),
     );
-  if (!group && section === 3) return vendorView(nav);
-  if (!group && section === 1) {
-    $("page").innerHTML =
-      '<div class="toolbar"><div>' +
-      choice(
-        "All vendors",
-        vendorNames(),
-        vendorFilter,
-        "vendorFilter=this.value;sheet()",
-      ) +
-      choice(
-        "All states",
-        unique(D().orgs.flatMap(orgStates)),
-        locationFilter,
-        "locationFilter=this.value;sheet()",
-      ) +
-      "</div></div>";
-    const rows = vendorNames()
-      .filter((n) => !vendorFilter || vendorFilter === n)
-      .map((n) => {
-        const list = D()
-            .orgs.filter(
-              (o) => !locationFilter || orgStates(o).includes(locationFilter),
-            )
-            .filter((o) => o.vendor && norm(o.vendor) === norm(n)),
-          matches = norm([n, ...list.map((o) => o.ngo)].join(" ")).includes(
-            norm(filter),
-          );
-        if (!list.length || !matches) return "";
-        return (
-          "<tr><td><details><summary>" +
-          esc(n) +
-          "</summary>" +
-          list.map((o) => "<p>" + esc(o.ngo) + "</p>").join("") +
-          "</details></td>" +
-          [
-            unique(list.map((o) => o.model)).join(", "),
-            list.length,
-            list.reduce((a, o) => a + childrenOf(o).length, 0),
-          ]
-            .map((t) => "<td>" + esc(t) + "</td>")
-            .join("") +
-          "</tr>"
+  if (k === "pipeline" || k === "best")
+    return (b.schools || [])
+      .filter((x) => x.best === (k === "best"))
+      .map((x) => ({ ...x, origin: "schools" }));
+  return a;
+}
+function lateCost(x) {
+  return x.raised !== "Yes" && x.due && istToday() >= x.due + "-10";
+}
+function removeTrack(b, k, x) {
+  if (x.origin === "org") {
+    const o = b.orgs.find((o) => o.id === x.id);
+    if (k === "cost")
+      Object.assign(o, { hideCost: true, cost: "", nextCost: "" });
+    if (k === "suppliers") o.hideSupply = true;
+    if (k === "bid")
+      for (const key of [
+        "bid",
+        "bidNote",
+        "bidDate",
+        "bidOut",
+        "bidDone",
+        "price",
+        "proposal",
+      ])
+        delete o[key];
+    if (k === "compliance") {
+      delete o.compliance;
+      delete o.reviewDate;
+    }
+  } else {
+    const key = x.origin || "logs";
+    b[key] = b[key].filter((y) => y.id !== x.id);
+  }
+}
+function choices33(k, f) {
+  if (checks33.includes(f)) return ["No", "Yes"];
+  if (f === "status")
+    return k === "query"
+      ? ["Open", "Resolved"]
+      : ["Open", "Resolved", "Positive feedback"];
+  if (f === "stage") return stages;
+  if (f === "model") return ["", ...models];
+}
+function putTrack(b, k, input, old) {
+  const z = {};
+  for (const f of keysFor(k)) {
+    let val = String(input[f] || "").trim();
+    const opts = choices33(k, f);
+    if (opts) {
+      if (checks33.includes(f) && /^(true|1|raised|checked)$/i.test(val))
+        val = "Yes";
+      if (checks33.includes(f) && /^(false|0|pending|unchecked)$/i.test(val))
+        val = "No";
+      val = val ? opts.find((t) => norm(t) === norm(val)) : opts[0];
+      if (val === undefined) throw Error("Check " + fields[f]);
+    }
+    if (f === "due" && val) {
+      val = val.replace(/^(\d{4}-\d\d)-\d\d$/, "$1");
+      if (!/^\d{4}-(0[1-9]|1[012])$/.test(val))
+        throw Error("Use YYYY-MM for the due month.");
+    }
+    if (
+      dates33.includes(f) &&
+      val &&
+      (!/^\d{4}-\d\d-\d\d$/.test(val) ||
+        !Number.isFinite(Date.parse(val)) ||
+        new Date(val).toISOString().slice(0, 10) !== val)
+    )
+      throw Error("Use YYYY-MM-DD for dates.");
+    z[f] = val;
+  }
+  const required = {
+    feedback: ["vendor", "feedback"],
+    suppliers: ["vendor"],
+    cost: ["ngo"],
+    bid: ["ngo", "reason"],
+    compliance: ["ngo", "follow"],
+    event: ["ngo", "title", "date"],
+    message: ["ngo", "message"],
+    query: ["ngo", "query"],
+    best: ["name", "state"],
+    pipeline: ["name", "state"],
+  }[k];
+  for (const f of required) if (!z[f]) throw Error(fields[f] + " is required.");
+  const org = b.orgs.find((o) => norm(o.ngo) === norm(z.ngo || ""));
+
+  if (org) z.ngo = org.ngo;
+  if (k === "best" || k === "pipeline") {
+    let schools = (b.schools ??= []),
+      x =
+        schools.find((t) => t.id === old?.id) ||
+        schools.find(
+          (t) =>
+            t.best === (k === "best") &&
+            identity(t.state, t.name) === identity(z.state, z.name),
         );
-      })
-      .join("");
-    $("page").insertAdjacentHTML("afterbegin", nav);
-    $("page")
-      .querySelector(".toolbar")
-      .insertAdjacentHTML(
-        "afterend",
-        table(
-          ["Vendor", "Meal model", "NGOs", "Centres"],
-          rows,
-          [38, 32, 15, 15],
-        ),
-      );
+    if (z.visit) z.scheduled = "Yes";
+    if (z.stage === stages[2]) z.reached = "Yes";
+    if (x) Object.assign(x, z);
+    else schools.push({ ...z, id: uid(), best: k === "best" });
     return;
   }
-  const ev = group && section === 2,
-    cost = !group && !section,
-    bid = !group && section === 2;
-  const names = cost
-    ? ["NGO", "Vendor", "Cost ID", "Next Cost ID due"]
-    : bid
-      ? ["NGO", "Reason", "Form submitted", "Out for bidding", "Bid completed"]
-      : ev
-        ? ["NGO", "Event", "Date", "Elapsed", "Context", "Notes"]
-        : ["NGO", "Compliance and follow-ups", "Elapsed"];
-  const records = ev
-    ? (D().events || [])
-        .filter((e) => orgs.some((o) => o.id === e.org))
-        .sort((a, b) => b.date.localeCompare(a.date))
-    : bid
-      ? orgs.filter(
-          (o) =>
-            o.bidDate ||
-            o.bidNote ||
-            o.bidOut ||
-            o.bidDone ||
-            (o.bid && o.bid !== "Not initiated"),
-        )
-      : orgs;
-  const rows = records
-    .map((o) => {
-      const edit = (ev ? "eventEdit" : "opForm") + "('" + o.id + "')";
-      if (cost)
-        return (
-          "<tr><td>" +
-          esc(o.ngo) +
-          "</td><td>" +
-          esc(o.vendor || "—") +
-          "</td><td>" +
-          checks(o, "cost", "Cost ID", o.cost === "Raised") +
-          '</td><td><input type="date" aria-label="Next Cost ID due" value="' +
-          esc(o.nextCost) +
-          '" onchange="opUpdate(\'' +
-          o.id +
-          "','nextCost',this.value)\"></td></tr>"
-        );
-      const vals = bid
-        ? [
-            o.ngo,
-            o.bidNote,
-            o.bidDate || "—",
-            o.bidOut || (o.bid === "Completed" ? "Yes" : "No"),
-            o.bidDone || (o.bid === "Completed" ? "Yes" : "No"),
-          ]
-        : ev
-          ? [
-              recordById(o.org)?.ngo,
-              o.title,
-              o.date,
-              elapsed(o.date),
-              o.context,
-              o.text,
-            ]
-          : [o.ngo, o.compliance, elapsed(o.reviewDate)];
-      return (
-        "<tr>" +
-        vals
-          .map(
-            (x, i) =>
-              "<td>" +
-              cellButton(
-                names[i],
-                edit,
-                x,
-                !i ? "dark" : x === "Signed" || x === "Yes" ? "positive" : "",
-              ) +
-              "</td>",
+  if (k === "feedback") {
+    const list = (b.vendors ??= []),
+      x = list.find((t) => t.id === old?.id);
+    if (x) Object.assign(x, z);
+    else
+      list.push({
+        id: uid(),
+        category: "",
+        ngo: "",
+        centre: "",
+        state: "",
+        ...z,
+      });
+    return;
+  }
+  if (k === "event" && old?.origin === "events" && org) {
+    Object.assign(
+      b.events.find((x) => x.id === old.id),
+      {
+        org: org.id,
+        title: z.title,
+        text: z.notes,
+        date: z.date,
+        context: z.context,
+      },
+    );
+    return;
+  }
+  if (old?.origin === "org") {
+    const o = b.orgs.find((t) => t.id === old.id);
+    if (k === "bid") {
+      Object.assign(o, {
+        bidNote: z.reason,
+        bidDate: z.submitted,
+        bidDone: z.done,
+        bidOut: z.out,
+        bid:
+          z.done === "Yes"
+            ? "Completed"
+            : z.out === "Yes"
+              ? "In progress"
+              : "Requested",
+      });
+      return;
+    }
+    if (k === "compliance") {
+      Object.assign(o, { compliance: z.follow, reviewDate: z.date });
+      return;
+    }
+  }
+  if (k === "cost" && org) {
+    if (z.vendor && org.vendor && norm(z.vendor) !== norm(org.vendor))
+      throw Error("Change this NGO’s vendor in the directory first.");
+    if (old?.origin === "logs") removeTrack(b, k, old);
+    if (z.vendor && !org.vendor) org.vendor = z.vendor;
+    Object.assign(org, {
+      cost: z.raised === "Yes" ? "Raised" : "Pending",
+      nextCost: z.due,
+      hideCost: false,
+    });
+    return;
+  }
+  if (
+    k === "suppliers" &&
+    org &&
+    (!org.vendor ||
+      norm(org.vendor) === norm(z.vendor) ||
+      old?.origin === "org")
+  ) {
+    if (old?.origin === "logs") removeTrack(b, k, old);
+    Object.assign(org, { vendor: z.vendor, model: z.model, hideSupply: false });
+    return;
+  }
+  if (k === "message" && !z.pm) z.pm = org?.pm || "";
+  const logs = (b.logs ??= []);
+  let x = logs.find((y) => y.id === old?.id);
+  if (k === "message" || k === "cost") {
+    const same = logs.find(
+      (y) =>
+        y.kind === k &&
+        ((org && y.link === org.id) || norm(y.ngo) === norm(z.ngo)) &&
+        y.message === z.message,
+    );
+    if (x && same && same !== x) throw Error("This entry already exists.");
+    x = x || same;
+  }
+  if (old?.origin === "events") removeTrack(b, k, old);
+  if (x) Object.assign(x, z, { link: org?.id || "" });
+  else logs.push({ ...z, kind: k, link: org?.id || "", id: uid() });
+}
+function trackEdit(id) {
+  const k = kindNow(),
+    x = asRows(k).find((x) => x.id === id);
+  const all = k === "message" && !x;
+  let html = all ? pick("audience", "Recipients", ["All NGOs", "One NGO"]) : "";
+  for (const f of keysFor(k)) {
+    const val = x?.[f] ?? (f === "date" ? istToday() : ""),
+      opts = choices33(k, f);
+    if (opts) {
+      html += pick(f, fields[f], opts, val);
+      continue;
+    }
+    let type = dates33.includes(f)
+      ? "date"
+      : f === "due"
+        ? "month"
+        : [
+              "reason",
+              "feedback",
+              "follow",
+              "context",
+              "notes",
+              "query",
+              "reply",
+              "message",
+            ].includes(f)
+          ? "area"
+          : "text";
+    let el = field(f, fields[f], val, type, false);
+    if (f === "ngo" && x && (x.origin === "org" || k === "cost"))
+      el = el.replace("<input ", "<input readonly ");
+    if (f === "vendor" && k === "cost" && x?.origin === "org")
+      el = el.replace("<input ", "<input readonly ");
+    if (["ngo", "vendor", "category"].includes(f)) {
+      const items =
+        f === "ngo"
+          ? D().orgs.map((o) => o.ngo)
+          : f === "category"
+            ? asRows(k).map((t) => t.category)
+            : k === "feedback"
+              ? asRows(k).map((t) => t.vendor)
+              : vendorNames();
+      el =
+        el.replace("<input ", '<input list="suggest' + f + '" ') +
+        '<datalist id="suggest' +
+        f +
+        '">' +
+        options(unique(items)) +
+        "</datalist>";
+    }
+    html += el;
+  }
+  form(
+    (x ? "Edit " : "New ") + kinds[k][1],
+    html,
+    (z) => {
+      try {
+        if (all && z.audience === "All NGOs") {
+          if (!D().orgs.length) throw Error("Choose One NGO to enter a name.");
+          if (asRows(k).some((t) => norm(t.message) === norm(z.message)))
+            throw Error("Use a new message title to preserve previous ticks.");
+          for (const o of D().orgs)
+            putTrack(D(), k, {
+              ...z,
+              ngo: o.ngo,
+              pm: o.pm || "",
+              mail: "No",
+              whatsapp: "No",
+            });
+        } else putTrack(D(), k, z, x);
+        trackFilter = filter = pmFilter = locationFilter = vendorFilter = "";
+      } catch (e) {
+        alert(e.message);
+        return false;
+      }
+    },
+    x ? () => removeTrack(D(), k, x) : null,
+  );
+  const f = $("edit").elements;
+  if (all) {
+    const toggle = () => {
+      for (const key of ["ngo", "pm", "mail", "whatsapp"])
+        f[key].parentElement.hidden = f.audience.value === "All NGOs";
+    };
+    f.audience.onchange = toggle;
+    toggle();
+  }
+  if (f.due && x)
+    f.due.onchange = () => {
+      if (x.due && f.due.value !== x.due) f.raised.value = "No";
+    };
+  if (f.ngo)
+    f.ngo.oninput = () => {
+      const o = D().orgs.find((o) => norm(o.ngo) === norm(f.ngo.value));
+      if (f.pm) f.pm.value = o?.pm || "";
+      if (k === "cost") {
+        f.vendor.value = o?.vendor || "";
+        f.vendor.readOnly = !!o?.vendor;
+        f.due.value = (o?.nextCost || "").slice(0, 7);
+        f.raised.value = o?.cost === "Raised" ? "Yes" : "No";
+      }
+    };
+}
+function changeTrack(i, f, val) {
+  const x = visible[i],
+    k = kindNow();
+  if (
+    k === "cost" &&
+    f === "due" &&
+    x.due &&
+    val !== x.due &&
+    x.raised === "Yes"
+  )
+    x.raised = "No";
+  try {
+    putTrack(D(), k, { ...x, [f]: val }, x);
+    render();
+  } catch (e) {
+    alert(e.message);
+    sheet();
+  }
+}
+function tools33() {
+  return (
+    btn("Import CSV", "importTrack()", "light") +
+    btn(padlock + "Export CSV", "exportTrack()", "light") +
+    btn("Delete", "deleteTrack()", "light")
+  );
+}
+function operations() {
+  const k = kindNow(),
+    keys = keysFor(k),
+    pool = asRows(k);
+  const nav =
+    v === 8
+      ? ""
+      : '<div class="opsNav"><div class="modes">' +
+        ["Supply", "Compliance", "Events", "Communication"]
+          .map((s, i) =>
+            btn(s, "opSwitch(" + i + ",0)", i === group ? "mode on" : "mode"),
           )
           .join("") +
-        "</tr>"
+        "</div>" +
+        (!group
+          ? '<div class="segments">' +
+            groups[0]
+              .map((t, i) =>
+                btn(
+                  kinds[t][0],
+                  "opSwitch(0," + i + ")",
+                  i === section ? "on" : "",
+                ),
+              )
+              .join("") +
+            "</div>"
+          : "") +
+        "</div>";
+  const topic =
+    k === "message"
+      ? "message"
+      : k === "query"
+        ? "category"
+        : k === "feedback" || k === "suppliers"
+          ? "vendor"
+          : "";
+  const state =
+    k === "message"
+      ? ["Pending", "Communicated"]
+      : k === "query" || k === "feedback"
+        ? unique(pool.map((t) => t.status))
+        : k === "cost"
+          ? ["Raised", "Not raised", "Overdue"]
+          : [];
+  const optionsBar =
+    (topic
+      ? choice(
+          "All " + (topic === "category" ? "topics" : topic + "s"),
+          unique(pool.map((x) => x[topic])),
+          trackFilter,
+          "trackFilter=this.value;sheet()",
+        )
+      : "") +
+    (state.length
+      ? choice(
+          "All statuses",
+          state,
+          vendorFilter,
+          "vendorFilter=this.value;sheet()",
+        )
+      : "") +
+    (k === "message" || k === "cost"
+      ? choice(
+          "All PMs",
+          unique(pool.map((x) => x.pm || recordById(x.id)?.pm)),
+          pmFilter,
+          "pmFilter=this.value;sheet()",
+        )
+      : "");
+  visible = pool
+    .filter((x) => {
+      const pm = x.pm || recordById(x.id)?.pm || "";
+      const status =
+        k === "message"
+          ? x.mail === "Yes" || x.whatsapp === "Yes"
+            ? "Communicated"
+            : "Pending"
+          : k === "cost"
+            ? x.raised === "Yes"
+              ? "Raised"
+              : "Not raised"
+            : x.status;
+      return (
+        (!pmFilter || pm === pmFilter) &&
+        (!trackFilter || x[topic] === trackFilter) &&
+        (!vendorFilter ||
+          status === vendorFilter ||
+          (vendorFilter === "Overdue" && lateCost(x))) &&
+        norm(
+          [...keys.map((f) => x[f]), pm, x.centre, x.state].join(" "),
+        ).includes(norm(filter))
       );
     })
+    .sort((a, b) =>
+      k === "cost"
+        ? Number(!!lateCost(b)) - Number(!!lateCost(a)) ||
+          (a.ngo || "").localeCompare(b.ngo)
+        : k === "suppliers"
+          ? a.vendor.localeCompare(b.vendor)
+          : String(b.date || "").localeCompare(a.date || ""),
+    );
+  let rows = visible
+    .map(
+      (x, i) =>
+        "<tr>" +
+        keys
+          .map((f) => {
+            const value = x[f] || "",
+              action = "trackEdit('" + x.id + "')";
+            let html = cellButton(
+              fields[f],
+              action,
+              value || "—",
+              f === keys[0] ? "dark" : "",
+            );
+            if (checks33.includes(f))
+              html =
+                '<input type="checkbox" aria-label="' +
+                esc(fields[f]) +
+                '" ' +
+                (value === "Yes" ? "checked" : "") +
+                ' onchange="changeTrack(' +
+                i +
+                ",'" +
+                f +
+                "',this.checked?'Yes':'No')\">";
+            if (f === "due")
+              html =
+                '<input type="month" aria-label="Next Cost ID due" value="' +
+                esc(value) +
+                '" onchange="changeTrack(' +
+                i +
+                ",'due',this.value)\">" +
+                (lateCost(x) ? '<small class="dueLate">Overdue</small>' : "");
+            if (f === "date" && ["compliance", "event"].includes(k) && value)
+              html += "<small>" + elapsed(value) + "</small>";
+            if (k === "feedback" && f === "vendor")
+              html +=
+                "<small>" +
+                esc(
+                  [x.ngo, x.centre, x.state, x.category]
+                    .filter(Boolean)
+                    .join(" · "),
+                ) +
+                "</small>";
+            return (
+              '<td data-field="' +
+              f +
+              '" data-caption="' +
+              esc(fields[f]) +
+              '">' +
+              html +
+              "</td>"
+            );
+          })
+          .join("") +
+        "</tr>",
+    )
     .join("");
-  const action = D().orgs.length
-    ? bid
-      ? btn("Select NGO", "chooseBid()", "rose")
-      : ev
-        ? btn("New event", "eventEdit()", "rose")
-        : ""
-    : "";
+  let summary = "";
+  if (k === "query" && visible.length)
+    summary = unique(visible.map((x) => x.category))
+      .map((t) =>
+        btn(
+          esc(t) + " · " + visible.filter((x) => x.category === t).length,
+          "trackFilter=this.dataset.topic;sheet()",
+          "light",
+        ).replace("<button ", '<button data-topic="' + esc(t) + '" '),
+      )
+      .join("");
+  if (k === "message" && visible.length)
+    summary =
+      visible.filter((x) => x.mail === "Yes" || x.whatsapp === "Yes").length +
+      " of " +
+      visible.length +
+      " communicated";
+  if (k === "suppliers" && visible.length)
+    summary = unique(visible.map((x) => x.vendor))
+      .map((t) => {
+        const list = visible.filter((x) => x.vendor === t),
+          n = unique(list.map((x) => x.ngo)).length,
+          c = list.reduce((v, x) => v + (x.ngo ? childrenOf(x).length : 0), 0);
+        return (
+          esc(t) +
+          " · " +
+          n +
+          (n === 1 ? " NGO" : " NGOs") +
+          " · " +
+          c +
+          (c === 1 ? " centre" : " centres")
+        );
+      })
+      .join("　");
+  const w = keys.map((f) =>
+    checks33.includes(f)
+      ? 11
+      : ["feedback", "follow", "query", "message", "reason"].includes(f)
+        ? 32
+        : f === "date"
+          ? 16
+          : 21,
+  );
   $("page").innerHTML =
     nav +
     '<div class="toolbar"><div>' +
-    tools +
-    "</div>" +
-    action +
-    "</div>" +
-    table(
-      names,
-      rows,
-      cost
-        ? [36, 29, 12, 23]
-        : bid
-          ? [25, 30, 15, 15, 15]
-          : ev
-            ? [20, 19, 14, 13, 17, 17]
-            : [28, 55, 17],
+    optionsBar +
+    "</div><div>" +
+    tools33() +
+    btn(
+      {
+        feedback: "Add feedback",
+        event: "New event",
+        message: "New message",
+        query: "New query",
+      }[k] || "Add",
+      "trackEdit()",
+      "rose",
     ) +
-    (rows
-      ? ""
-      : empty(
-          !D().orgs.length
-            ? "Add NGOs in the directory first."
-            : bid
-              ? "No matching rebidding requests."
-              : "No matching records.",
-        ));
+    "</div></div>" +
+    (summary ? '<div class="summary33">' + summary + "</div>" : "") +
+    table(
+      keys.map((f) => fields[f]),
+      rows,
+      w.map((n) => (100 * n) / w.reduce((a, b) => a + b)),
+    ) +
+    (rows ? "" : empty("No matching records."));
+}
+function downloadRows(k, rows) {
+  const keys = keysFor(k),
+    csv = [
+      keys.map((f) => fields[f]),
+      ...rows.map((x) => keys.map((f) => x[f] || "")),
+    ]
+      .map((row) =>
+        row
+          .map(
+            (v) =>
+              '"' +
+              String(v)
+                .replace(/^(\s*[=+@-])/, "'$1")
+                .replaceAll('"', '""') +
+              '"',
+          )
+          .join(","),
+      )
+      .join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(
+    new Blob(["\uFEFF" + csv], { type: "text/csv" }),
+  );
+  a.download = regions[r] + "-" + k + (rows.length ? "" : "-template") + ".csv";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+}
+function exportTrack() {
+  const k = kindNow(),
+    rows = asRows(k);
+  pop(
+    "Export CSV",
+    '<form id="trackPass">' +
+      field("pass", "Password", "", "password") +
+      '<button class="rose">Download CSV</button></form>',
+  );
+  $("trackPass").onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    try {
+      await api("checkExport", { pass: f.elements.pass.value });
+      if (f.isConnected && modal.open) {
+        downloadRows(k, rows);
+        modal.close();
+      }
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+}
+function importTrack() {
+  const k = kindNow(),
+    keys = keysFor(k);
+  pop(
+    "Import CSV",
+    '<form id="trackFile">' +
+      btn("Download template", "downloadRows(kindNow(),[])", "light") +
+      '<input type="file" required accept=".csv" id="upload33"><p class="sub">' +
+      keys.map((f) => fields[f]).join(" · ") +
+      '</p><button class="rose">Import</button></form>',
+  );
+  $("trackFile").onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    try {
+      const [header, ...rows] = readCSV(await $("upload33").files[0].text());
+      if (!f.isConnected || !modal.open) return;
+      if (!rows.length) throw Error("Choose a CSV with at least one record.");
+      const idx = keys.map((key) =>
+        header.findIndex((n) =>
+          [fields[key], key, key === "ngo" ? "NGO name" : fields[key]].some(
+            (t) => norm(t) === norm(n),
+          ),
+        ),
+      );
+      const copy = structuredClone(D());
+      rows.forEach((row, i) => {
+        const data = Object.fromEntries(
+          keys.map((key, j) => [key, row[idx[j]] || ""]),
+        );
+        try {
+          if (k === "cost" || k === "suppliers") {
+            const o = copy.orgs.find((t) => norm(t.ngo) === norm(data.ngo));
+            if (k === "cost" && o) {
+              if (idx[keys.indexOf("raised")] < 0)
+                data.raised = o.cost === "Raised" ? "Yes" : "No";
+              if (idx[keys.indexOf("due")] < 0) data.due = o.nextCost || "";
+            }
+            if (k === "suppliers" && o && !data.model)
+              data.model = o.model || "";
+          }
+          putTrack(copy, k, data);
+        } catch (err) {
+          throw Error("Row " + (i + 2) + " · " + err.message);
+        }
+      });
+      Object.assign(D(), copy);
+      filter = locationFilter = vendorFilter = pmFilter = trackFilter = "";
+      modal.close();
+      render();
+      notify(rows.length + " imported");
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+}
+function deleteTrack() {
+  const k = kindNow(),
+    rows = visible.slice();
+  pop(
+    "Delete · " + kinds[k][0],
+    '<form id="purge"><p class="sub">Only selected entries in this view will be removed. The NGO directory stays intact.</p><div class="actions">' +
+      btn("Select all", "pickRows(true)", "light") +
+      btn("Clear", "pickRows(false)", "light") +
+      '<small id="nRows"></small></div><div class="deleteRows">' +
+      rows
+        .map(
+          (x, i) =>
+            '<label><input type="checkbox" name="row" value="' +
+            i +
+            '">' +
+            esc(
+              keysFor(k)
+                .map((f) => x[f])
+                .filter(Boolean)
+                .join(" · ")
+                .slice(0, 145),
+            ) +
+            "</label>",
+        )
+        .join("") +
+      "</div>" +
+      field("confirm", "Type DELETE to confirm") +
+      '<button class="danger" disabled>Delete selected</button></form>',
+  );
+  const f = $("purge");
+  f.oninput = () => {
+    const n = f.querySelectorAll("input:checked").length;
+    $("nRows").textContent = n + " selected";
+    f.querySelector(".danger").disabled =
+      !n || f.elements.confirm.value !== "DELETE";
+  };
+  f.onsubmit = (e) => {
+    e.preventDefault();
+    if (f.elements.confirm.value !== "DELETE") return;
+    for (const i of new FormData(f).getAll("row")) removeTrack(D(), k, rows[i]);
+    modal.close();
+    trackFilter = filter = vendorFilter = pmFilter = locationFilter = "";
+    render();
+  };
+}
+function pickRows(on) {
+  $("purge")
+    .querySelectorAll("input[type=checkbox]")
+    .forEach((x) => (x.checked = on));
+  $("purge").oninput();
+}
+function dashboard() {
+  const metrics = [];
+  db.slice(0, 2).forEach((b, i) => {
+    if (askRegion !== "All regions" && askRegion !== regions[i]) return;
+    const count = (label, n) => metrics.push([regions[i] + " · " + label, n]);
+    count("NGOs", b.orgs.length);
+    count("Centres", b.centres.length);
+    count("Overdue Cost IDs", asRows("cost", b).filter(lateCost).length);
+    count(
+      "Open queries",
+      asRows("query", b).filter((x) => x.status === "Open").length,
+    );
+    count(
+      "Communications pending",
+      asRows("message", b).filter(
+        (x) => x.mail !== "Yes" && x.whatsapp !== "Yes",
+      ).length,
+    );
+    count(
+      "Open vendor issues",
+      (b.vendors || []).filter((x) => x.status === "Open").length,
+    );
+    count("Compliance entries", asRows("compliance", b).length);
+    count(
+      "Visits completed",
+      asRows("pipeline", b).filter((x) => x.stage === stages[2]).length,
+    );
+  });
+  asked = askRegion;
+  answerData = { metrics, answer: "Live totals · No AI credits used" };
+  drawAnswer();
 }
 function sheet() {
-  if (v === 6) {
-    v = 4;
-    return opSwitch(0, 3);
-  }
+  if (v === 4 || v === 8) return operations();
   if (v === 5) return schoolView();
-  const ops = v === 4;
+  const ops = false;
   const orgs = D()
     .orgs.filter((o) => {
       const kids = childrenOf(o);
@@ -2627,7 +2984,7 @@ function sheet() {
     (condition
       ? btn(esc(column) + " ×", "condition=phrase='';sheet()", "chip selected")
       : "");
-  if (ops) return operations(orgs, tools);
+
   const actions =
     btn("Import CSV", "uploadCSV()", "light") +
     btn(padlock + "Export CSV", "contactPrompt()", "light") +
@@ -2901,10 +3258,6 @@ function contactPrompt(id) {
             "Other issues",
             "Head background",
             "Context history",
-            "MoU",
-            "Addendum",
-            "Valid until",
-            "Agreement notes",
             "Compliance",
             "Current price",
             "Proposed price",
@@ -2913,10 +3266,6 @@ function contactPrompt(id) {
             "Form submitted",
             "Out for bidding",
             "Bid completed",
-            "MoU signed on",
-            "MoU elapsed",
-            "Addendum signed on",
-            "Addendum elapsed",
             "Tracked since",
           ],
           ...out.rows.flatMap((x) => {
@@ -2926,7 +3275,7 @@ function contactPrompt(id) {
               o.ngo,
               o.vendor || "",
               o.model || "",
-              o.nextCost || "",
+              (o.nextCost || "").slice(0, 7),
               o.state || "",
               c?.state || "",
               x.founder,
@@ -2940,10 +3289,6 @@ function contactPrompt(id) {
               o.issues || "",
               o.founder?.text || "",
               log(entries(o, "Context")),
-              o.mou || "",
-              o.addendum || "",
-              o.until || "",
-              o.legal || "",
               o.compliance || "",
               o.price || "",
               o.proposal || "",
@@ -2952,10 +3297,6 @@ function contactPrompt(id) {
               o.bidDate || "",
               o.bidOut || "",
               o.bidDone || "",
-              o.mouDate || "",
-              elapsed(o.mouDate),
-              o.addDate || "",
-              elapsed(o.addDate),
               o.reviewDate || "",
             ]);
           }),
@@ -3427,15 +3768,17 @@ function usageText(x) {
 }
 function sourceOpen(i) {
   const x = answerData.sources[i];
-  if (x.type === "Vendor") {
-    go(x.i, 4);
-    opSwitch(0, 3);
-    vendorEdit(x.id);
-  } else if (x.type === "Event") {
-    go(x.i, 4);
-    opSwitch(1, 2);
-    eventEdit(x.id);
-  } else jump(x.id, x.i);
+  const log = db[x.i].logs?.find((t) => t.id === x.id);
+  const k =
+    log?.kind ||
+    (x.type === "Vendor" ? "feedback" : x.type === "Event" ? "event" : null);
+  if (!k) return jump(x.id, x.i);
+  go(x.i, k === "query" ? 8 : 4);
+  if (k !== "query") {
+    const g = groups.findIndex((a) => a.includes(k));
+    opSwitch(g, groups[g].indexOf(k));
+  }
+  trackEdit(x.id);
 }
 function askView() {
   $("tabs").innerHTML = "<h2>Ask DFP</h2>";
@@ -3466,10 +3809,31 @@ function askView() {
       "beforeend",
       '<label class="sub"><input type="checkbox" name="follow"> Include the previous question and answer</label>',
     );
+  const ui = $("ask").elements;
+  function modeChange() {
+    const local = ui.mode.value === "Dashboard";
+    ui.question.hidden = local;
+    ui.mode.disabled = ui.region.disabled = working;
+    ui.question.required = !local;
+    $("ask").querySelector("button").hidden = local;
+    $("ask").querySelector("small").hidden = local;
+    if (ui.follow) ui.follow.parentElement.hidden = local;
+    if (local) {
+      askMode = "Dashboard";
+      askRegion = ui.region.value;
+      dashboard();
+    } else if (askMode === "Dashboard") {
+      askMode = ui.mode.value;
+      answerData = null;
+      $("answer").innerHTML = "";
+    }
+  }
+  ui.mode.onchange = ui.region.onchange = modeChange;
+  modeChange();
   if (answerData) drawAnswer();
   $("ask").onsubmit = async (e) => {
     e.preventDefault();
-    if (working) return;
+    if (working || ui.mode.value === "Dashboard") return;
     const f = e.target.elements;
     askRegion = f.region.value;
     askMode = f.mode.value;

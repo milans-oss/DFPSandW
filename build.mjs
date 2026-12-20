@@ -34,7 +34,7 @@ function emit(name, data) {
 for (const [name, data] of Object.entries(JSON.parse(readFileSync('assets.json','utf8')))) {
   emit(name, Buffer.from(data,'base64'));
 }
-for (const name of ['index.html','app.js','styles.css']) copyFileSync(name,'dist/'+name);
+for (const name of ['index.html','india.svg','app.js','styles.css']) copyFileSync(name,'dist/'+name);
 copyFileSync('worker.js','dist/speech/worker.js');
 async function download([name,hash,urls]) {
   for (const url of [...urls,urls[0]]) {
