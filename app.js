@@ -13,7 +13,15 @@ $("find").innerHTML =
   icon('<circle cx="10" cy="10" r="7.5"/><path d="M16 16L22 22"/>') +
   "Search <kbd>⌘ K</kbd>";
 const regions = ["South", "West", "Personal"],
-  labels = ["General notes", "NGOs", "People", "", "Operations", "DFP 2.0"],
+  labels = [
+    "General notes",
+    "NGOs",
+    "People",
+    "",
+    "Operations",
+    "DFP 2.0",
+    "Vendors",
+  ],
   fmt = (d, opt) => new Date(d).toLocaleDateString("en-GB", opt),
   day = (d) => fmt(d, { weekday: "long", day: "numeric", month: "long" }),
   date = (d) => fmt(d, { day: "numeric", month: "short" }),
@@ -151,7 +159,15 @@ function merge(base, mine, theirs) {
       // People are a plain list that notes point into by position, so they
       // merge only as a whole.
       if (
-        ["notes", "tasks", "centres", "orgs", "schools"].includes(k) &&
+        [
+          "notes",
+          "tasks",
+          "centres",
+          "orgs",
+          "schools",
+          "vendors",
+          "events",
+        ].includes(k) &&
         [b[k], m[k], t[k]].every(Array.isArray)
       ) {
         value = mergeRows(b[k], m[k], t[k]);
@@ -314,6 +330,32 @@ function describe(x) {
   return [
     x.ngo,
     x.pm,
+    x.vendor,
+    x.model,
+    x.feedback,
+    x.date,
+    x.category,
+    x.status,
+    x.bid,
+    x.bidNote,
+    x.bidDate,
+    x.bidDone,
+    x.bidOut,
+    x.nextCost,
+    x.mouDate,
+    x.addDate,
+    x.reviewDate,
+    x.price,
+    x.proposal,
+    x.compliance,
+    x.legal,
+    x.addendum,
+    x.mou,
+    x.until,
+    x.context,
+    Object.keys(x.orders || {})
+      .filter((k) => x.orders[k])
+      .join(", "),
     x.state,
     x.stage,
     x.details,
@@ -394,6 +436,7 @@ async function historyLog() {
   }
 }
 async function lockPeople() {
+  hideContacts(false);
   await pending;
   if (failure) {
     if (confirm("Discard unsaved changes and lock?")) {
@@ -463,6 +506,10 @@ function notify(t) {
   timer = setTimeout(() => ($("toast").hidden = true), 3300);
 }
 function go(a, b) {
+  signedView = false;
+  docFilter = signedOn = "";
+  hideContacts(false);
+  vendorFilter = modelFilter = "";
   session++;
   r = a;
   v = b;
@@ -474,7 +521,7 @@ function go(a, b) {
   render();
 }
 function changeRegion(a) {
-  go(a, a === 2 ? 0 : personal() ? 0 : v);
+  go(a, a === 2 || personal() || v === 7 ? 0 : v);
 }
 function render() {
   document.querySelector("main").classList.toggle("wide", v === 1 || v >= 4);
@@ -490,10 +537,21 @@ function render() {
       .map(
         (s, i) =>
           (i === 2 ? '</div><div class="box">' : "") +
-          btn(s, "changeRegion(" + i + ")", i === r ? "selected" : ""),
+          btn(
+            s,
+            "changeRegion(" + i + ")",
+            i === r && v !== 7 ? "selected" : "",
+          ),
       )
       .join("") +
     "</div>";
+  $("side").insertAdjacentHTML(
+    "beforeend",
+    '<div class="box askSide">' +
+      btn("Ask DFP", "go(0,7)", v === 7 ? "selected" : "") +
+      "</div>",
+  );
+  if (v === 7) return askView();
   $("tabs").innerHTML = (personal() ? [3, 0] : [0, 1, 4, 5, 2])
     .map((i) =>
       btn(
@@ -509,7 +567,13 @@ function render() {
     $("foot").textContent = "";
     $("bar").innerHTML =
       '<div class="bar box"><input id="query" type="search" aria-label="Search" placeholder="' +
-      (v === 5 ? "Search schools or states…" : "Search NGOs, PMs or notes…") +
+      (v === 6 || (v === 4 && !group && section === 3)
+        ? "Search vendor feedback…"
+        : v === 4 && group && !section
+          ? "Search NGO or date…"
+          : v === 5
+            ? "Search schools or states…"
+            : "Search NGOs, PMs or notes…") +
       '" value="' +
       esc(filter) +
       '" oninput="filter=this.value;sheet()"></div>';
@@ -1188,7 +1252,13 @@ function syncOrgs() {
       D().orgs.push({ ngo: c.ngo, id: uid(), history: [] });
     }
 }
-const sections = ["Note", "Best practices", "Feedback"];
+const sections = [
+  "Note",
+  "Best practices",
+  "Feedback",
+  "Visit notes",
+  "Leadership interaction",
+];
 const heading = (k) => (k === "Note" ? "Notes" : k);
 const recordById = (id) =>
   D()
@@ -1202,6 +1272,32 @@ const recordText = (x) =>
   [
     x.ngo,
     x.pm,
+    x.vendor,
+    x.model,
+    x.feedback,
+    x.date,
+    x.category,
+    x.status,
+    x.bid,
+    x.bidNote,
+    x.bidDate,
+    x.bidDone,
+    x.bidOut,
+    x.nextCost,
+    x.mouDate,
+    x.addDate,
+    x.reviewDate,
+    x.price,
+    x.proposal,
+    x.compliance,
+    x.legal,
+    x.addendum,
+    x.mou,
+    x.until,
+    x.context,
+    Object.keys(x.orders || {})
+      .filter((k) => x.orders[k])
+      .join(", "),
     x.state,
     x.stage,
     x.details,
@@ -1223,6 +1319,15 @@ function profile(id) {
     o ? "Edit NGO" : "Add NGO",
     field("ngo", "NGO name", o?.ngo) +
       field("pm", "PM name", o?.pm, "text", false) +
+      stateField(o?.state) +
+      field("vendor", "Vendor", o?.vendor, "text", false).replace(
+        "<input ",
+        '<input list="names" ',
+      ) +
+      '<datalist id="names">' +
+      options(vendorNames()) +
+      "</datalist>" +
+      pick("model", "Meal model", ["", ...models], o?.model) +
       field("founder", "Head name", o?.founder?.name, "text", false) +
       field(
         "context",
@@ -1231,7 +1336,7 @@ function profile(id) {
         "area",
         false,
       ) +
-      '<p class="sub">These fields are public. Use the locked Contact button for phone numbers and emails.</p>',
+      '<p class="sub">Contact details can be edited after revealing the contact column.</p>',
     (x) => {
       if (!x.ngo) return false;
       if (D().orgs.some((a) => a !== o && norm(a.ngo) === norm(x.ngo))) {
@@ -1243,6 +1348,11 @@ function profile(id) {
       else D().orgs.push(a);
       a.ngo = x.ngo;
       a.pm = x.pm;
+      a.vendor =
+        vendorNames().find((n) => norm(n) === norm(x.vendor)) || x.vendor;
+      a.model = x.model;
+      locationFilter = modelFilter = vendorFilter = "";
+      a.state = canonicalState(x.state);
       pmFilter = condition = "";
       a.founder = { name: x.founder, text: o?.founder?.text || "", phone: "" };
       const old = entries(a, "Context")[0];
@@ -1251,6 +1361,13 @@ function profile(id) {
       filter = "";
     },
   );
+  if (o)
+    $("edit")
+      .querySelector(".actions")
+      .insertAdjacentHTML(
+        "afterbegin",
+        btn("Delete NGO", "deleteDirectory('" + id + "')", "late"),
+      );
 }
 const padlock = icon(
   '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 018 0v3M12 14v3"/>',
@@ -1307,7 +1424,7 @@ function pick(name, label, values, selected) {
 function table(head, rows, widths) {
   return (
     '<div class="dataWrap"><table class="dataGrid ' +
-    (v === 5 && !best ? "pipeline" : "") +
+    (v === 5 && !best ? "pipeline" : v === 1 ? "rosterNew" : "") +
     ' "><colgroup>' +
     widths.map((x) => '<col style="width:' + x + '%">').join("") +
     "</colgroup><thead><tr>" +
@@ -1409,7 +1526,12 @@ function schoolEdit(id) {
 }
 function schoolView() {
   const pool = schoolList().filter((x) => x.best === best),
-    states = unique(pool.map((x) => x.state));
+    states = unique([
+      ...pool.map((x) => x.state),
+      ...(r
+        ? ["Maharashtra", "Gujarat", "Goa", "Rajasthan", "Madhya Pradesh"]
+        : ["Karnataka", "Kerala", "Tamil Nadu", "Telangana", "Andhra Pradesh"]),
+    ]);
   const list = pool
     .filter(
       (x) =>
@@ -1512,21 +1634,6 @@ function schoolView() {
               : "No schools at this stage.",
         ));
 }
-function opsEdit(id) {
-  const o = recordById(id);
-  form(
-    o.ngo,
-    pick(
-      "cost",
-      "Cost ID",
-      ["Unconfirmed", "Raised", "Pending", "Not required"],
-      o.cost,
-    ) +
-      field("supply", "Supply issues", o.supply, "area", false) +
-      field("issues", "Other issues", o.issues, "area", false),
-    (data) => Object.assign(o, data, { updated: Date.now() }),
-  );
-}
 function filterDialog() {
   const names =
     v === 4
@@ -1566,14 +1673,882 @@ function filterDialog() {
 const contextText = (o) =>
   entries(o, "Context")[0]?.text ?? o.founder?.text ?? "";
 const otherNotes = (o) => o.history.filter((h) => h.kind !== "Context");
+let revealed = null,
+  revealTimer,
+  deleteMode = false;
+const eye = icon(
+  '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+);
+const stateNames = () =>
+  unique([
+    ...D().orgs.map((o) => o.state),
+    ...D().centres.map((c) => c.state),
+    ...(r
+      ? ["Maharashtra", "Gujarat", "Goa", "Rajasthan", "Madhya Pradesh"]
+      : [
+          "Karnataka",
+          "Tamil Nadu",
+          "Andhra Pradesh",
+          "Telangana",
+          "Kerala",
+          "Puducherry",
+        ]),
+  ]);
+function stateField(value) {
+  return (
+    field("state", "State", value, "text", false).replace(
+      "<input ",
+      '<input list="stateOptions" ',
+    ) +
+    '<datalist id="stateOptions">' +
+    options(stateNames()) +
+    "</datalist>"
+  );
+}
+function canonicalState(s) {
+  return stateNames().find((x) => norm(x) === norm(s)) || s;
+}
+function orgStates(o) {
+  return unique([o.state, ...childrenOf(o).map((c) => c.state)]);
+}
+function addMenu() {
+  pop(
+    "Add",
+    '<div class="actions">' +
+      btn("NGO", "profile()", "light") +
+      btn("Centre", "centre()", "light") +
+      "</div>",
+  );
+}
+function hideContacts(redraw = true) {
+  clearTimeout(revealTimer);
+  const was = revealed;
+  revealed = null;
+  if (was && redraw && v === 1) {
+    if (modal.open) modal.close();
+    sheet();
+  }
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) hideContacts();
+});
+window.addEventListener("pagehide", () => hideContacts(false));
+function toggleContacts() {
+  if (revealed) {
+    hideContacts();
+    return;
+  }
+  const region = r;
+  pop(
+    "Show contacts",
+    '<form id="showContacts">' +
+      field("pass", "Private password", "", "password") +
+      '<button class="rose">Show</button><p role="alert" id="contactError"></p></form>',
+  );
+  const f = $("showContacts");
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const pass = f.elements.pass.value;
+    f.reset();
+    f.querySelector("button").disabled = true;
+    try {
+      await pending;
+      if (failure) throw Error(failure);
+      const out = await api("exportContacts", {
+        scope: "shared",
+        region,
+        pass,
+      });
+      if (r !== region || v !== 1 || f !== $("showContacts")) return;
+      revealed = {
+        region,
+        pass,
+        values: new Map(out.rows.map((x) => [x.id, x.contact])),
+      };
+      modal.close();
+      sheet();
+      revealTimer = setTimeout(hideContacts, 120000);
+    } catch (err) {
+      if (f === $("showContacts")) {
+        $("contactError").textContent = err.message;
+        f.querySelector("button").disabled = false;
+      }
+    }
+  };
+}
+function editVisibleContact(id) {
+  if (!revealed) return toggleContacts();
+  const active = revealed,
+    region = r;
+  pop(
+    "Edit contact · " + recordById(id).ngo,
+    '<form id="editVisible" autocomplete="off">' +
+      field(
+        "value",
+        "Phone or email",
+        active.values.get(id) || "",
+        "text",
+        false,
+      ) +
+      '<button class="rose">Save</button><p role="alert" id="contactError"></p></form>',
+  );
+  const f = $("editVisible");
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const value = f.elements.value.value.trim();
+    f.querySelector("button").disabled = true;
+    try {
+      await pending;
+      if (failure) throw Error(failure);
+      if (active !== revealed) throw Error("Unlock contacts again.");
+      const base = state.shared,
+        version = base.version;
+      const result = await api("updateContact", {
+        scope: "shared",
+        region,
+        id,
+        value,
+        pass: active.pass,
+        version,
+      });
+      if (state.shared === base && base.version === version) {
+        const snapshot = JSON.parse(base.base),
+          row = snapshot[region].orgs.find((o) => o.id === id),
+          live = db[region].orgs.find((o) => o.id === id);
+        if (row && live) {
+          row.hasContact = live.hasContact = !!value;
+          base.base = JSON.stringify(snapshot);
+          base.queued = JSON.stringify(db);
+          base.version = result.version;
+        }
+      }
+      if (active === revealed) active.values.set(id, value);
+      modal.close();
+      render();
+    } catch (err) {
+      if (f === $("editVisible")) {
+        $("contactError").textContent = err.message;
+        f.querySelector("button").disabled = false;
+      }
+    }
+  };
+}
+function deleteDirectory(id) {
+  hideContacts(false);
+  sheet();
+  const b = D(),
+    region = r;
+  pop(
+    "Delete NGOs or centres",
+    '<form id="deleteForm"><p>Select records to delete. Selecting an NGO also deletes its centres, notes and operations.</p><input id="deleteSearch" placeholder="Find records"><div class="actions">' +
+      btn("Select all", "selectDelete(true)", "light") +
+      btn("Clear", "selectDelete(false)", "light") +
+      '<span id="deleteCount"></span></div><div id="deleteItems">' +
+      b.orgs
+        .slice()
+        .sort((a, b) => a.ngo.localeCompare(b.ngo))
+        .map(
+          (o) =>
+            '<section data-label="' +
+            esc(
+              norm(
+                o.ngo +
+                  " " +
+                  childrenOf(o)
+                    .map((c) => c.name)
+                    .join(" "),
+              ),
+            ) +
+            '"><label><input type="checkbox" name="org" value="' +
+            o.id +
+            '"> <b>' +
+            esc(o.ngo) +
+            "</b></label>" +
+            childrenOf(o)
+              .map(
+                (c) =>
+                  '<label class="indent"><input type="checkbox" name="centre" value="' +
+                  c.id +
+                  '"> ' +
+                  esc(c.name) +
+                  "</label>",
+              )
+              .join("") +
+            "</section>",
+        )
+        .join("") +
+      '</div><label>Type DELETE to confirm<input name="confirm" required autocomplete="off"></label><button class="danger" disabled id="deleteSubmit">Delete selected</button></form>',
+  );
+  const f = $("deleteForm");
+  const count = () => {
+    const n = f.querySelectorAll("input[type=checkbox]:checked").length;
+    $("deleteCount").textContent = n + " selected";
+    $("deleteSubmit").disabled = !n || f.elements.confirm.value !== "DELETE";
+  };
+  f.oninput = count;
+  f.onchange = (e) => {
+    const box = e.target;
+    if (box.name === "org")
+      box
+        .closest("section")
+        .querySelectorAll("[name=centre]")
+        .forEach((c) => (c.checked = box.checked));
+    else if (box.name === "centre" && !box.checked)
+      box.closest("section").querySelector("[name=org]").checked = false;
+    count();
+  };
+  $("deleteSearch").oninput = (e) => {
+    for (const row of $("deleteItems").children)
+      row.hidden = !row.dataset.label.includes(norm(e.target.value));
+  };
+  if (id) {
+    const box = Array.from(f.querySelectorAll("input[type=checkbox]")).find(
+      (x) => x.value === id,
+    );
+    if (!box) {
+      modal.close();
+      return;
+    }
+    box.click();
+    for (const item of [...f.querySelectorAll("input[type=checkbox]")]) {
+      if (!item.checked) item.closest("label").remove();
+      else item.hidden = true;
+    }
+    for (const row of [...$("deleteItems").children])
+      if (!row.contains(box)) row.remove();
+    $("deleteSearch").remove();
+    f.querySelector(".actions").replaceChildren($("deleteCount"));
+    f.querySelector("p").textContent =
+      box.name === "org"
+        ? "This deletes the NGO, its centres, notes, contacts and operations."
+        : "This deletes only this centre and its notes. The NGO stays.";
+    f.elements.confirm.focus();
+  }
+  f.onsubmit = (e) => {
+    e.preventDefault();
+    if (r !== region || f.elements.confirm.value !== "DELETE") return;
+    const data = new FormData(f),
+      orgIds = new Set(data.getAll("org")),
+      centreIds = new Set(data.getAll("centre"));
+    for (const o of b.orgs)
+      if (orgIds.has(o.id)) for (const c of childrenOf(o)) centreIds.add(c.id);
+    b.events = (b.events || []).filter((e) => !orgIds.has(e.org));
+    b.orgs = b.orgs.filter((o) => !orgIds.has(o.id));
+    b.centres = b.centres.filter((c) => !centreIds.has(c.id));
+    b.tasks = b.tasks.filter(
+      (t) => !orgIds.has(t.link) && !centreIds.has(t.link),
+    );
+    modal.close();
+    render();
+    notify(orgIds.size + " NGOs · " + centreIds.size + " centres deleted");
+  };
+}
+function selectDelete(flag) {
+  const f = $("deleteForm");
+  f.querySelectorAll("input[type=checkbox]").forEach((x) => {
+    if (!flag || !x.closest("section").hidden) x.checked = flag;
+  });
+  f.dispatchEvent(new Event("input"));
+}
+const vendorRows = () => D().vendors || [];
+let vendorFilter = "";
+function feedbackNames() {
+  return unique(vendorRows().map((x) => x.vendor));
+}
+function vendorEdit(id) {
+  const x = vendorRows().find((a) => a.id === id);
+  form(
+    x ? "Edit feedback" : "Vendor feedback",
+    field("vendor", "Vendor", x?.vendor || vendorFilter).replace(
+      "<input ",
+      '<input list="feedbackNames" ',
+    ) +
+      '<datalist id="feedbackNames">' +
+      options(feedbackNames()) +
+      "</datalist>" +
+      field("feedback", "Feedback or request", x?.feedback, "area") +
+      field("date", "Date", x?.date || istToday(), "date") +
+      pick(
+        "status",
+        "Status",
+        ["Open", "Resolved", "Positive feedback"],
+        x?.status,
+      ),
+    (o) => {
+      if (!o.vendor || !o.feedback) return false;
+      o.vendor =
+        feedbackNames().find((n) => norm(n) === norm(o.vendor)) || o.vendor;
+      if (x) Object.assign(x, o);
+      else
+        (D().vendors ??= []).push({
+          id: uid(),
+          ngo: "",
+          centre: "",
+          state: "",
+          category: "",
+          ...o,
+        });
+      vendorFilter = filter = "";
+    },
+    x
+      ? () => {
+          D().vendors = vendorRows().filter((a) => a !== x);
+          vendorFilter = "";
+        }
+      : null,
+  );
+}
+function vendorView(nav = "") {
+  const rows = vendorRows()
+    .filter(
+      (x) =>
+        (!vendorFilter || x.vendor === vendorFilter) &&
+        norm(
+          [
+            x.vendor,
+            x.feedback,
+            x.status,
+            x.date,
+            x.ngo,
+            x.centre,
+            x.state,
+            x.category,
+          ].join(" "),
+        ).includes(norm(filter)),
+    )
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const names = ["Vendor", "Feedback or request", "Date", "Status"];
+  const body = rows
+    .map((x) => {
+      const info = [x.ngo, x.centre, x.state, x.category]
+        .filter(Boolean)
+        .join(" · ");
+      return (
+        "<tr>" +
+        [x.vendor, x.feedback, x.date, x.status]
+          .map(
+            (t, i) =>
+              "<td>" +
+              cellButton(
+                names[i],
+                "vendorEdit('" + x.id + "')",
+                t,
+                !i ? "dark" : i === 3 && t === "Resolved" ? "positive" : "",
+              ) +
+              (!i && info ? "<small>" + esc(info) + "</small>" : "") +
+              "</td>",
+          )
+          .join("") +
+        "</tr>"
+      );
+    })
+    .join("");
+  $("page").innerHTML =
+    nav +
+    '<div class="toolbar"><div>' +
+    choice(
+      "All vendors",
+      feedbackNames(),
+      vendorFilter,
+      "vendorFilter=this.value;sheet()",
+    ) +
+    "</div>" +
+    btn("Add feedback", "vendorEdit()", "rose") +
+    "</div>" +
+    table(names, body, [24, 43, 16, 17]) +
+    (body ? "" : empty("No matching feedback."));
+}
+let signedView = false,
+  docFilter = "",
+  signedOn = "";
+function setSigned(flag) {
+  signedView = flag;
+  signedOn = filter = "";
+  render();
+}
+function signDoc(id, key, checked) {
+  const o = recordById(id),
+    d = key === "mou" ? "mouDate" : "addDate";
+  o[key] = checked ? "Signed" : "Pending";
+  o[d] = checked ? o[d] || istToday() : "";
+  o.updated = Date.now();
+  render();
+}
+function agreements(nav, orgs) {
+  const docs = [
+    ["mou", "MoU", "mouDate"],
+    ["addendum", "Addendum", "addDate"],
+  ];
+  const rows = orgs.flatMap((o) =>
+    docs
+      .filter(
+        ([k, label, d]) =>
+          norm([o.ngo, label, o[d]].join(" ")).includes(norm(filter)) &&
+          (!docFilter || docFilter === label) &&
+          o[k] !== "Not applicable" &&
+          (o[k] === "Signed") === signedView &&
+          (!signedOn || o[d] === signedOn),
+      )
+      .map(([k, label, d]) => ({ o, k, label, d })),
+  );
+  if (signedView)
+    rows.sort((a, b) => (b.o[b.d] || "").localeCompare(a.o[a.d] || ""));
+  const body = rows
+    .map(({ o, k, label, d }) => {
+      const edit = "editAgreement('" + o.id + "','" + k + "')";
+      return (
+        "<tr><td>" +
+        cellButton("Edit " + label, edit, o.ngo, "dark") +
+        "</td><td>" +
+        cellButton(label, edit, label) +
+        "</td><td>" +
+        cellButton("Signing date", edit, o[d] || "—") +
+        "</td>" +
+        (signedView ? "<td>" + elapsed(o[d]) + "</td>" : "") +
+        '<td><input type="checkbox" aria-label="' +
+        esc(label + " signed for " + o.ngo) +
+        '" ' +
+        (signedView ? "checked" : "") +
+        " onchange=\"signDoc('" +
+        o.id +
+        "','" +
+        k +
+        "',this.checked)\"></td></tr>"
+      );
+    })
+    .join("");
+  $("page").innerHTML =
+    nav +
+    '<div class="toolbar"><div>' +
+    choice(
+      "All documents",
+      ["MoU", "Addendum"],
+      docFilter,
+      "docFilter=this.value;sheet()",
+    ) +
+    (signedView
+      ? '<input type="date" aria-label="Filter by signing date" value="' +
+        esc(signedOn) +
+        '" onchange="signedOn=this.value;sheet()">'
+      : "") +
+    '</div><div class="segments">' +
+    btn("Pending", "setSigned(false)", !signedView ? "on" : "") +
+    btn("Signed", "setSigned(true)", signedView ? "on" : "") +
+    "</div></div>" +
+    table(
+      [
+        "NGO",
+        "Document",
+        "Signing date",
+        ...(signedView ? ["Elapsed"] : []),
+        "Signed",
+      ],
+      body,
+      signedView ? [34, 17, 18, 19, 12] : [42, 22, 23, 13],
+    ) +
+    (body
+      ? ""
+      : empty(
+          signedView
+            ? "No matching signed documents."
+            : "No matching pending documents.",
+        ));
+}
+function editAgreement(id, key) {
+  const o = recordById(id),
+    d = key === "mou" ? "mouDate" : "addDate";
+  form(
+    o.ngo + " · " + (key === "mou" ? "MoU" : "Addendum"),
+    field(d, "Signing date", o[d], "date", false) +
+      pick(
+        "signed",
+        "Signed",
+        ["No", "Yes"],
+        o[key] === "Signed" ? "Yes" : "No",
+      ) +
+      (o.until || o.legal
+        ? '<p class="sub">' +
+          esc(
+            [o.until && "Valid until " + o.until, o.legal]
+              .filter(Boolean)
+              .join(" · "),
+          ) +
+          "</p>"
+        : ""),
+    (x) => {
+      const done = x.signed === "Yes";
+      o[key] = done ? "Signed" : "Pending";
+      o[d] = done ? x[d] || istToday() : "";
+      o.updated = Date.now();
+    },
+  );
+  const f = $("edit").elements;
+  f[d].max = istToday();
+  f[d].onchange = () => {
+    if (f[d].value) f.signed.value = "Yes";
+  };
+}
+const models = ["Raw material", "Cooked meal"],
+  tabsOps = [
+    ["Purchase orders", "Vendors", "Rebidding", "Vendor feedback"],
+    ["MoUs & addendums", "Other compliance", "Events"],
+  ];
+let group = 0,
+  section = 0,
+  modelFilter = "";
+function opSwitch(g, s) {
+  signedView = false;
+  docFilter = signedOn = "";
+  group = g;
+  section = s;
+  filter =
+    locationFilter =
+    vendorFilter =
+    pmFilter =
+    modelFilter =
+    condition =
+      "";
+  render();
+}
+function vendorNames() {
+  return unique(D().orgs.map((o) => o.vendor)).filter(
+    (n, i, a) => a.findIndex((x) => norm(n) === norm(x)) === i,
+  );
+}
+const istToday = () =>
+  new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+function elapsed(s) {
+  if (!s) return "—";
+  const n = Math.round((Date.parse(istToday()) - Date.parse(s)) / 86400000);
+  return !Number.isFinite(n)
+    ? "—"
+    : !n
+      ? "Today"
+      : (n < 0 ? "In " : "") +
+        Math.abs(n) +
+        (Math.abs(n) === 1 ? " day" : " days") +
+        (n > 0 ? " ago" : "");
+}
+function opUpdate(id, key, value) {
+  const o = recordById(id);
+  o[key] = value;
+  o.updated = Date.now();
+  save();
+}
+const checks = (o, key, label, yes) =>
+  '<input aria-label="' +
+  label +
+  '" type="checkbox" ' +
+  (yes ? "checked" : "") +
+  " onchange=\"opUpdate('" +
+  o.id +
+  "','" +
+  key +
+  "',this.checked?'" +
+  (key === "cost" ? "Raised" : "Yes") +
+  "':'" +
+  (key === "cost" ? "Pending" : "No") +
+  "')\">";
+function chooseBid() {
+  pop(
+    "Rebidding",
+    '<label>NGO<select id="bidOrg"><option value="">Select NGO</option>' +
+      D()
+        .orgs.slice()
+        .sort((a, b) => a.ngo.localeCompare(b.ngo))
+        .map((o) => '<option value="' + o.id + '">' + esc(o.ngo) + "</option>")
+        .join("") +
+      "</select></label>",
+  );
+  $("bidOrg").onchange = (e) => {
+    if (e.target.value) opForm(e.target.value);
+  };
+}
+function opForm(id) {
+  const o = recordById(id);
+  let html;
+  if (!group)
+    html =
+      field("bidNote", "Reason for rebidding", o.bidNote, "area", false) +
+      field("bidDate", "Form submitted", o.bidDate, "date", false) +
+      pick(
+        "bidOut",
+        "Out for bidding",
+        ["No", "Yes"],
+        o.bidOut || (o.bid === "Completed" ? "Yes" : "No"),
+      ) +
+      pick(
+        "bidDone",
+        "Bid completed",
+        ["No", "Yes"],
+        o.bidDone || (o.bid === "Completed" ? "Yes" : "No"),
+      );
+  else
+    html =
+      field(
+        "compliance",
+        "Compliance and follow-ups",
+        o.compliance,
+        "area",
+        false,
+      ) +
+      field(
+        "reviewDate",
+        "Tracked since",
+        o.reviewDate || istToday(),
+        "date",
+        false,
+      );
+  form(o.ngo, html, (x) => {
+    if (!group) {
+      x.bid =
+        x.bidDone === "Yes"
+          ? "Completed"
+          : x.bidOut === "Yes"
+            ? "In progress"
+            : "Requested";
+      filter =
+        vendorFilter =
+        pmFilter =
+        locationFilter =
+        modelFilter =
+        condition =
+          "";
+    }
+    Object.assign(o, x, { updated: Date.now() });
+  });
+}
+function eventEdit(id) {
+  const event = (D().events || []).find((e) => e.id === id);
+  form(
+    event ? "Edit event" : "New event",
+    pick(
+      "org",
+      "NGO",
+      unique(D().orgs.map((o) => o.ngo)),
+      D().orgs.find((o) => o.id === event?.org)?.ngo,
+    ) +
+      field("title", "Event", event?.title) +
+      field("date", "Date", event?.date, "date") +
+      field("context", "Context", event?.context, "area", false) +
+      field("text", "Notes", event?.text, "area", false),
+    (x) => {
+      const o = D().orgs.find((o) => o.ngo === x.org);
+      if (!o || !x.title) return false;
+      x.org = o.id;
+      if (event) Object.assign(event, x);
+      else (D().events ??= []).push({ ...x, id: uid() });
+    },
+    event ? () => (D().events = D().events.filter((e) => e !== event)) : null,
+  );
+}
+function operations(orgs, tools) {
+  const nav =
+    '<div class="opsNav"><div class="modes">' +
+    ["Supply", "Compliance"]
+      .map((s, i) =>
+        btn(s, "opSwitch(" + i + ",0)", i === group ? "mode on" : "mode"),
+      )
+      .join("") +
+    '</div><div class="segments">' +
+    tabsOps[group]
+      .map((s, i) =>
+        btn(s, "opSwitch(" + group + "," + i + ")", i === section ? "on" : ""),
+      )
+      .join("") +
+    "</div></div>";
+  if (group && !section)
+    return agreements(
+      nav,
+      [...D().orgs].sort((a, b) => a.ngo.localeCompare(b.ngo)),
+    );
+  if (!group && section === 3) return vendorView(nav);
+  if (!group && section === 1) {
+    $("page").innerHTML =
+      '<div class="toolbar"><div>' +
+      choice(
+        "All vendors",
+        vendorNames(),
+        vendorFilter,
+        "vendorFilter=this.value;sheet()",
+      ) +
+      choice(
+        "All states",
+        unique(D().orgs.flatMap(orgStates)),
+        locationFilter,
+        "locationFilter=this.value;sheet()",
+      ) +
+      "</div></div>";
+    const rows = vendorNames()
+      .filter((n) => !vendorFilter || vendorFilter === n)
+      .map((n) => {
+        const list = D()
+            .orgs.filter(
+              (o) => !locationFilter || orgStates(o).includes(locationFilter),
+            )
+            .filter((o) => o.vendor && norm(o.vendor) === norm(n)),
+          matches = norm([n, ...list.map((o) => o.ngo)].join(" ")).includes(
+            norm(filter),
+          );
+        if (!list.length || !matches) return "";
+        return (
+          "<tr><td><details><summary>" +
+          esc(n) +
+          "</summary>" +
+          list.map((o) => "<p>" + esc(o.ngo) + "</p>").join("") +
+          "</details></td>" +
+          [
+            unique(list.map((o) => o.model)).join(", "),
+            list.length,
+            list.reduce((a, o) => a + childrenOf(o).length, 0),
+          ]
+            .map((t) => "<td>" + esc(t) + "</td>")
+            .join("") +
+          "</tr>"
+        );
+      })
+      .join("");
+    $("page").insertAdjacentHTML("afterbegin", nav);
+    $("page")
+      .querySelector(".toolbar")
+      .insertAdjacentHTML(
+        "afterend",
+        table(
+          ["Vendor", "Meal model", "NGOs", "Centres"],
+          rows,
+          [38, 32, 15, 15],
+        ),
+      );
+    return;
+  }
+  const ev = group && section === 2,
+    cost = !group && !section,
+    bid = !group && section === 2;
+  const names = cost
+    ? ["NGO", "Vendor", "Cost ID", "Next Cost ID due"]
+    : bid
+      ? ["NGO", "Reason", "Form submitted", "Out for bidding", "Bid completed"]
+      : ev
+        ? ["NGO", "Event", "Date", "Elapsed", "Context", "Notes"]
+        : ["NGO", "Compliance and follow-ups", "Elapsed"];
+  const records = ev
+    ? (D().events || [])
+        .filter((e) => orgs.some((o) => o.id === e.org))
+        .sort((a, b) => b.date.localeCompare(a.date))
+    : bid
+      ? orgs.filter(
+          (o) =>
+            o.bidDate ||
+            o.bidNote ||
+            o.bidOut ||
+            o.bidDone ||
+            (o.bid && o.bid !== "Not initiated"),
+        )
+      : orgs;
+  const rows = records
+    .map((o) => {
+      const edit = (ev ? "eventEdit" : "opForm") + "('" + o.id + "')";
+      if (cost)
+        return (
+          "<tr><td>" +
+          esc(o.ngo) +
+          "</td><td>" +
+          esc(o.vendor || "—") +
+          "</td><td>" +
+          checks(o, "cost", "Cost ID", o.cost === "Raised") +
+          '</td><td><input type="date" aria-label="Next Cost ID due" value="' +
+          esc(o.nextCost) +
+          '" onchange="opUpdate(\'' +
+          o.id +
+          "','nextCost',this.value)\"></td></tr>"
+        );
+      const vals = bid
+        ? [
+            o.ngo,
+            o.bidNote,
+            o.bidDate || "—",
+            o.bidOut || (o.bid === "Completed" ? "Yes" : "No"),
+            o.bidDone || (o.bid === "Completed" ? "Yes" : "No"),
+          ]
+        : ev
+          ? [
+              recordById(o.org)?.ngo,
+              o.title,
+              o.date,
+              elapsed(o.date),
+              o.context,
+              o.text,
+            ]
+          : [o.ngo, o.compliance, elapsed(o.reviewDate)];
+      return (
+        "<tr>" +
+        vals
+          .map(
+            (x, i) =>
+              "<td>" +
+              cellButton(
+                names[i],
+                edit,
+                x,
+                !i ? "dark" : x === "Signed" || x === "Yes" ? "positive" : "",
+              ) +
+              "</td>",
+          )
+          .join("") +
+        "</tr>"
+      );
+    })
+    .join("");
+  const action = D().orgs.length
+    ? bid
+      ? btn("Select NGO", "chooseBid()", "rose")
+      : ev
+        ? btn("New event", "eventEdit()", "rose")
+        : ""
+    : "";
+  $("page").innerHTML =
+    nav +
+    '<div class="toolbar"><div>' +
+    tools +
+    "</div>" +
+    action +
+    "</div>" +
+    table(
+      names,
+      rows,
+      cost
+        ? [36, 29, 12, 23]
+        : bid
+          ? [25, 30, 15, 15, 15]
+          : ev
+            ? [20, 19, 14, 13, 17, 17]
+            : [28, 55, 17],
+    ) +
+    (rows
+      ? ""
+      : empty(
+          !D().orgs.length
+            ? "Add NGOs in the directory first."
+            : bid
+              ? "No matching rebidding requests."
+              : "No matching records.",
+        ));
+}
 function sheet() {
+  if (v === 6) {
+    v = 4;
+    return opSwitch(0, 3);
+  }
   if (v === 5) return schoolView();
   const ops = v === 4;
   const orgs = D()
     .orgs.filter((o) => {
       const kids = childrenOf(o);
       const vals = {
+        Vendor: o.vendor,
+        Model: o.model,
         PM: o.pm,
+        State: orgStates(o).join(" "),
         NGO: o.ngo,
         Head: o.founder?.name,
         Contact: o.hasContact ? "Masked" : "",
@@ -1591,6 +2566,13 @@ function sheet() {
       };
       const val = vals[column] || "";
       return (
+        ((ops && group === 0 && section === 1) ||
+          !vendorFilter ||
+          o.vendor === vendorFilter) &&
+        (!modelFilter || o.model === modelFilter) &&
+        (!locationFilter ||
+          orgStates(o).includes(locationFilter) ||
+          (locationFilter === "Unassigned" && !orgStates(o).length)) &&
         (!pmFilter || (o.pm || "Unassigned") === pmFilter) &&
         (!condition ||
           (condition === "Is empty"
@@ -1598,9 +2580,20 @@ function sheet() {
             : condition === "Is filled"
               ? !!val
               : norm(val).includes(norm(phrase)))) &&
-        norm([...Object.values(vals), recordText(o)].join(" ")).includes(
-          norm(filter),
-        )
+        norm(
+          [
+            ...Object.values(vals),
+            recordText(o),
+            o.bidNote,
+            o.compliance,
+            o.mou,
+            o.addendum,
+            o.legal,
+            ...(D().events || [])
+              .filter((e) => e.org === o.id)
+              .map((e) => Object.values(e).join(" ")),
+          ].join(" "),
+        ).includes(norm(filter))
       );
     })
     .sort((a, b) => a.ngo.localeCompare(b.ngo));
@@ -1612,49 +2605,40 @@ function sheet() {
   );
   const tools =
     pm +
-    btn("Filter", "filterDialog()", "light") +
+    choice(
+      "All vendors",
+      vendorNames(),
+      vendorFilter,
+      "vendorFilter=this.value;sheet()",
+    ) +
+    choice(
+      "Meal model",
+      models,
+      modelFilter,
+      "modelFilter=this.value;sheet()",
+    ) +
+    choice(
+      "All states",
+      unique([...D().orgs.flatMap(orgStates), "Unassigned"]),
+      locationFilter,
+      "locationFilter=this.value;sheet()",
+    ) +
+    (ops ? "" : btn("Filter", "filterDialog()", "light")) +
     (condition
       ? btn(esc(column) + " ×", "condition=phrase='';sheet()", "chip selected")
       : "");
-  const actions = ops
-    ? ""
-    : btn("Import CSV", "uploadCSV()", "light") +
-      btn(padlock + "Export", "contactPrompt()", "light") +
-      btn("New centre", "centre()", "light") +
-      btn("New NGO", "profile()", "rose");
+  if (ops) return operations(orgs, tools);
+  const actions =
+    btn("Import CSV", "uploadCSV()", "light") +
+    btn(padlock + "Export CSV", "contactPrompt()", "light") +
+    btn("Delete", "deleteDirectory()", "light") +
+    btn("Add", "addMenu()", "rose");
   let rows = "";
   for (const o of orgs) {
     const id = o.id,
       kids = childrenOf(o),
       edit = "profile('" + id + "')",
-      op = "opsEdit('" + id + "')",
       notes = otherNotes(o);
-    if (ops) {
-      rows +=
-        "<tr>" +
-        [
-          o.pm,
-          o.ngo,
-          o.cost || "Unconfirmed",
-          o.supply,
-          o.issues,
-          o.updated ? date(o.updated) : "",
-        ]
-          .map(
-            (x, i) =>
-              "<td>" +
-              cellButton(
-                ["PM", "NGO", "Cost ID", "Supply", "Issues", "Updated"][i],
-                op,
-                x,
-                i === 1 ? "dark" : i === 2 && x === "Raised" ? "positive" : "",
-              ) +
-              "</td>",
-          )
-          .join("") +
-        "</tr>";
-      continue;
-    }
     const open = expanded.has(id),
       single = kids.length === 1;
     const nameAction = single
@@ -1675,6 +2659,13 @@ function sheet() {
         "pencil",
       ) +
       "</div>" +
+      (o.vendor || o.model
+        ? btn(
+            esc([o.vendor, o.model].filter(Boolean).join(" · ")),
+            edit,
+            "tagline",
+          )
+        : "") +
       (kids.length > 1
         ? btn(
             (open ? "▾ " : "▸ ") + kids.length + " centres",
@@ -1685,12 +2676,15 @@ function sheet() {
           ? btn(esc(kids[0].name), nameAction, "branch")
           : "") +
       "</td><td>" +
+      cellButton("State", edit, orgStates(o).join(", ")) +
+      "</td><td>" +
       cellButton("Edit head", edit, o.founder?.name) +
-      '<button class="secret" aria-label="Head contact" onclick="contactPrompt(\'' +
-      id +
-      "')\">" +
-      padlock +
-      (o.hasContact ? "••••••" : "") +
+      `<button class="secret" aria-label="Head contact" onclick="editVisibleContact('${id}')">` +
+      (revealed
+        ? esc(revealed.values.get(id) || "Edit contact")
+        : o.hasContact
+          ? "••••••"
+          : "") +
       "</button></td><td>" +
       cellButton("Context", edit, contextText(o)) +
       "</td><td>" +
@@ -1702,7 +2696,7 @@ function sheet() {
         rows +=
           '<tr class="kid"><td></td><td colspan="2">' +
           cellButton(c.name, fn, c.name) +
-          '</td><td colspan="2">' +
+          '</td><td colspan="3">' +
           cellButton("Centre notes", fn, c.history[0]?.text) +
           "</td></tr>";
       }
@@ -1713,17 +2707,25 @@ function sheet() {
     "</div><div>" +
     actions +
     "</div></div>" +
-    (ops
-      ? table(
-          ["PM", "NGO", "Cost ID", "Supply issues", "Other issues", "Updated"],
-          rows,
-          [13, 24, 15, 19, 18, 11],
-        )
-      : table(
-          ["PM", "NGO", "Head & contact", "Context", "Notes"],
-          rows,
-          [12, 25, 18, 22, 23],
-        )) +
+    table(
+      [
+        "PM",
+        "NGO",
+        "State",
+        "Head & contact " +
+          '<button class="eye" title="' +
+          (revealed ? "Hide contacts" : "Show contacts") +
+          '" aria-label="' +
+          (revealed ? "Hide contacts" : "Show contacts") +
+          '" onclick="toggleContacts()">' +
+          eye +
+          "</button>",
+        "Context",
+        "Notes",
+      ],
+      rows,
+      [11, 23, 12, 18, 18, 18],
+    ) +
     (rows
       ? ""
       : empty(
@@ -1883,6 +2885,11 @@ function contactPrompt(id) {
           [
             "PM",
             "NGO",
+            "Vendor",
+            "Meal model",
+            "Next Cost ID due",
+            "NGO state",
+            "Centre state",
             "Head",
             "Phone or email",
             "Context",
@@ -1894,12 +2901,34 @@ function contactPrompt(id) {
             "Other issues",
             "Head background",
             "Context history",
+            "MoU",
+            "Addendum",
+            "Valid until",
+            "Agreement notes",
+            "Compliance",
+            "Current price",
+            "Proposed price",
+            "Rebidding",
+            "Bid notes",
+            "Form submitted",
+            "Out for bidding",
+            "Bid completed",
+            "MoU signed on",
+            "MoU elapsed",
+            "Addendum signed on",
+            "Addendum elapsed",
+            "Tracked since",
           ],
           ...out.rows.flatMap((x) => {
             const o = x.org;
             return (x.kids.length ? x.kids : [null]).map((c) => [
               o.pm || "",
               o.ngo,
+              o.vendor || "",
+              o.model || "",
+              o.nextCost || "",
+              o.state || "",
+              c?.state || "",
               x.founder,
               x.contact,
               contextText(o),
@@ -1911,6 +2940,23 @@ function contactPrompt(id) {
               o.issues || "",
               o.founder?.text || "",
               log(entries(o, "Context")),
+              o.mou || "",
+              o.addendum || "",
+              o.until || "",
+              o.legal || "",
+              o.compliance || "",
+              o.price || "",
+              o.proposal || "",
+              o.bid || "",
+              o.bidNote || "",
+              o.bidDate || "",
+              o.bidOut || "",
+              o.bidDone || "",
+              o.mouDate || "",
+              elapsed(o.mouDate),
+              o.addDate || "",
+              elapsed(o.addDate),
+              o.reviewDate || "",
             ]);
           }),
         ]
@@ -2003,14 +3049,14 @@ function centre(id, parent) {
         .join("") +
       "</datalist>" +
       field("name", "Centre", c?.name) +
+      stateField(
+        c?.state ||
+          D().orgs.find((o) => norm(o.ngo) === norm(c?.ngo || ""))?.state,
+      ) +
       field("note", "New note (optional)", "", "area", false),
     (o) => {
       if (!o.ngo || !o.name) return false;
-      if (
-        b.centres.some(
-          (x) => x !== c && identity(x.ngo, x.name) === identity(o.ngo, o.name),
-        )
-      ) {
+      if (b.centres.some((x) => x !== c && norm(x.name) === norm(o.name))) {
         alert("This centre already exists.");
         return false;
       }
@@ -2020,6 +3066,7 @@ function centre(id, parent) {
       }
       c.ngo = o.ngo;
       c.name = o.name;
+      c.state = canonicalState(o.state);
       if (o.note) c.history.unshift({ text: o.note, d: Date.now() });
       filter = "";
       syncOrgs();
@@ -2027,11 +3074,20 @@ function centre(id, parent) {
       expanded.add(D().orgs.find((x) => norm(x.ngo) === norm(o.ngo)).id);
     },
   );
+  if (c)
+    $("edit")
+      .querySelector(".actions")
+      .insertAdjacentHTML(
+        "afterbegin",
+        btn("Delete centre", "deleteDirectory('" + id + "')", "late"),
+      );
 }
 function templateCSV() {
   let a = document.createElement("a");
   a.href = URL.createObjectURL(
-    new Blob(["Centre name,NGO name,PM name\r\n"], { type: "text/csv" }),
+    new Blob(["Centre name,NGO name,PM name,State,Vendor,Meal model\r\n"], {
+      type: "text/csv",
+    }),
   );
   a.download = "DFP-centres.csv";
   a.click();
@@ -2065,13 +3121,16 @@ function readCSV(s) {
 function uploadCSV() {
   pop(
     "Import NGOs and centres into " + regions[r],
-    '<p class="quiet">Use Centre name, NGO name and optionally PM name. A supplied PM updates the NGO assignment. Leave Centre name blank to add just the NGO. A header row is optional.</p>' +
+    '<p class="quiet">Use Centre name, NGO name, optional PM name, State, Vendor and Meal model. A supplied PM updates the NGO assignment. Leave Centre name blank to add just the NGO. A header row is optional.</p>' +
       btn("Download CSV template", "templateCSV()", "sub light") +
-      '<input id="file" type="file" accept=".csv,text/csv"><div id="preview"></div><p class="sub">Names are matched ignoring case and extra spaces. New pairs are added. Missing rows stay in the notebook. Renames count as new pairs.</p><div class="actions">' +
+      '<input id="file" type="file" accept=".csv,text/csv"><div id="preview"></div><p class="sub">Names are matched ignoring case and extra spaces. Centre names are unique within each region. Same NGO may appear on multiple rows. Conflicting centre ownership is rejected. Missing rows stay in the notebook.</p><div class="actions">' +
       btn("Cancel", "modal.close()") +
       '<button class="rose" id="importBtn" disabled>Import</button></div>',
   );
-  const assignments = new Map();
+  const links = new Map(),
+    assignments = new Map(),
+    statesByCentre = new Map(),
+    statesByOrg = new Map();
   let f = $("file"),
     p = $("preview"),
     button = $("importBtn"),
@@ -2088,7 +3147,11 @@ function uploadCSV() {
       let headers = (data[0] || []).map((x) => norm(x).replace(/[^a-z]/g, "")),
         a = 1,
         b = 0;
-      let pm = -1;
+      let pm = -1,
+        st = -1,
+        vi = -1,
+        mi = -1;
+      links.clear();
       const pos = (keys) => headers.findIndex((x) => keys.includes(x));
       const ai = pos(["ngo", "ngoname", "organisation", "organization"]),
         bi = pos(["centre", "centrename", "center", "centername"]);
@@ -2096,11 +3159,33 @@ function uploadCSV() {
         a = ai;
         b = bi;
         pm = pos(["pm", "pmname", "portfoliomanager"]);
+        st = pos(["state"]);
+        vi = pos(["vendor"]);
+        mi = pos(["mealmodel", "model"]);
         data.shift();
-      } else if (headers.length === 3) pm = 2;
-      if (headers.length !== (pm < 0 ? 2 : 3))
-        throw Error("Use Centre name, NGO name and optionally PM name.");
+      } else if (headers.length >= 3) {
+        pm = 2;
+        if (headers.length >= 4) st = 3;
+        if (headers.length >= 5) vi = 4;
+        if (headers.length === 6) mi = 5;
+      }
+      if (
+        headers.length !==
+        2 +
+          (pm >= 0 ? 1 : 0) +
+          (st >= 0 ? 1 : 0) +
+          (vi >= 0 ? 1 : 0) +
+          (mi >= 0 ? 1 : 0)
+      )
+        throw Error(
+          "Use Centre name, NGO name, optional PM name, State, Vendor and Meal model.",
+        );
       assignments.clear();
+      statesByCentre.clear();
+      statesByOrg.clear();
+      const owner = new Map(
+        D().centres.map((c) => [norm(c.name), norm(c.ngo)]),
+      );
       let seen = new Set(D().centres.map((x) => identity(x.ngo, x.name))),
         orgNames = new Set(D().orgs.map((o) => norm(o.ngo))),
         skip = 0,
@@ -2114,6 +3199,23 @@ function uploadCSV() {
           skip++;
           continue;
         }
+        for (const [key, idx] of [
+          ["vendor", vi],
+          ["model", mi],
+        ])
+          if (row[idx]) {
+            const m = links.get(norm(ngo)) || {},
+              value =
+                key === "model"
+                  ? models.find((n) => norm(n) === norm(row[idx]))
+                  : row[idx];
+            if (!value)
+              throw Error("Choose Raw material or Cooked meal for " + ngo);
+            if (m[key] && norm(m[key]) !== norm(value))
+              throw Error("Conflicting " + key + " for " + ngo);
+            m[key] = value;
+            links.set(norm(ngo), m);
+          }
         if (row[pm]) {
           const key = norm(ngo);
           if (
@@ -2122,6 +3224,21 @@ function uploadCSV() {
           )
             throw Error("Multiple PMs for " + ngo);
           assignments.set(key, row[pm]);
+        }
+        if (
+          name &&
+          owner.has(norm(name)) &&
+          owner.get(norm(name)) !== norm(ngo)
+        )
+          throw Error("Centre already belongs to another NGO: " + name);
+        if (name) owner.set(norm(name), norm(ngo));
+        if (row[st]) {
+          const map = name ? statesByCentre : statesByOrg;
+          const key = norm(name || ngo),
+            value = canonicalState(row[st]);
+          if (map.has(key) && norm(map.get(key)) !== norm(value))
+            throw Error("Conflicting state for " + (name || ngo));
+          map.set(key, value);
         }
         let k = identity(ngo, name);
         if (!name ? orgNames.has(norm(ngo)) : seen.has(k)) {
@@ -2155,7 +3272,12 @@ function uploadCSV() {
         "beforeend",
         "<p>" + assignments.size + " PM assignments</p>",
       );
-      button.disabled = !csvRows.length && !assignments.size;
+      button.disabled =
+        !csvRows.length &&
+        !assignments.size &&
+        !statesByCentre.size &&
+        !statesByOrg.size &&
+        !links.size;
     } catch (e) {
       p.textContent = e.message;
     }
@@ -2168,6 +3290,12 @@ function uploadCSV() {
     syncOrgs();
     for (const o of D().orgs)
       if (assignments.has(norm(o.ngo))) o.pm = assignments.get(norm(o.ngo));
+    for (const o of D().orgs) Object.assign(o, links.get(norm(o.ngo)) || {});
+    for (const c of D().centres)
+      if (statesByCentre.has(norm(c.name)))
+        c.state = statesByCentre.get(norm(c.name));
+    for (const o of D().orgs)
+      if (statesByOrg.has(norm(o.ngo))) o.state = statesByOrg.get(norm(o.ngo));
     notify(
       csvRows.length + " new rows · " + assignments.size + " PM assignments",
     );
@@ -2283,4 +3411,158 @@ document.addEventListener("keydown", (e) => {
     searchAll();
   }
 });
+let answerData,
+  askRegion = "All regions",
+  askMode = "Quick",
+  asked = "",
+  working = false;
+function usageText(x) {
+  return (
+    "Today $" +
+    x.daily.toFixed(4) +
+    " / $0.15 · 31 days $" +
+    x.rolling.toFixed(4) +
+    " / $4.65"
+  );
+}
+function sourceOpen(i) {
+  const x = answerData.sources[i];
+  if (x.type === "Vendor") {
+    go(x.i, 4);
+    opSwitch(0, 3);
+    vendorEdit(x.id);
+  } else if (x.type === "Event") {
+    go(x.i, 4);
+    opSwitch(1, 2);
+    eventEdit(x.id);
+  } else jump(x.id, x.i);
+}
+function askView() {
+  $("tabs").innerHTML = "<h2>Ask DFP</h2>";
+  $("bar").innerHTML = "";
+  $("foot").textContent = "Checking shared budget…";
+  api("usage")
+    .then((x) => {
+      if (v === 7)
+        $("foot").textContent = x.ready
+          ? usageText(x)
+          : "Add ANTHROPIC_API_KEY in Vercel to enable Claude.";
+    })
+    .catch(() => {
+      if (v === 7) $("foot").textContent = "Usage unavailable";
+    });
+  $("page").innerHTML =
+    '<form id="ask"><textarea name="question" maxlength="600" rows="3" required placeholder="What would you like to know about your portfolio?"></textarea><div class="toolbar"><div><select aria-label="Region" name="region">' +
+    options(["All regions", "South", "West"], askRegion) +
+    '</select><select aria-label="Mode" name="mode">' +
+    options(["Quick", "Analysis", "Dashboard"], askMode) +
+    '</select></div><button class="rose" ' +
+    (working ? "disabled" : "") +
+    ">" +
+    (working ? "Asking…" : "Ask") +
+    '</button></div><small>Claude receives selected shared records. Keep personal information out of questions.</small></form><div id="answer"></div>';
+  if (answerData?.total !== undefined)
+    $("ask").insertAdjacentHTML(
+      "beforeend",
+      '<label class="sub"><input type="checkbox" name="follow"> Include the previous question and answer</label>',
+    );
+  if (answerData) drawAnswer();
+  $("ask").onsubmit = async (e) => {
+    e.preventDefault();
+    if (working) return;
+    const f = e.target.elements;
+    askRegion = f.region.value;
+    askMode = f.mode.value;
+    const previous = f.follow?.checked
+      ? asked.slice(0, 200) + " " + answerData.answer.slice(0, 500)
+      : "";
+    asked = f.question.value.trim();
+    if (!asked) return;
+    working = true;
+    answerData = null;
+    askView();
+    try {
+      let device = localStorage.getItem("dfp-device") || crypto.randomUUID();
+      localStorage.setItem("dfp-device", device);
+      await pending;
+      if (failure) throw Error(failure);
+      answerData = await api("ask", {
+        question: asked,
+        previous,
+        mode: askMode,
+        region: askRegion,
+        device,
+      });
+    } catch (err) {
+      answerData = { answer: err.message };
+    } finally {
+      working = false;
+      if (v === 7) askView();
+    }
+  };
+}
+function drawAnswer() {
+  const x = answerData;
+  let html =
+    "<h3>" + esc(asked) + '</h3><p class="body">' + esc(x.answer) + "</p>";
+  if (x.total !== undefined)
+    html +=
+      "<small>" +
+      x.used +
+      " of " +
+      x.total +
+      " excerpts included" +
+      (x.cached ? " · Cached" : "") +
+      "</small>";
+  if (askMode === "Dashboard" && x.metrics) {
+    const top = Math.max(1, ...x.metrics.map((a) => a[1]));
+    html +=
+      '<div class="bars">' +
+      x.metrics
+        .map(
+          ([label, n]) =>
+            "<div>" +
+            esc(label) +
+            '</div><div><i style="width:' +
+            (100 * n) / top +
+            '%"></i></div><b>' +
+            n +
+            "</b>",
+        )
+        .join("") +
+      "</div>";
+  }
+  if (
+    Array.isArray(x.headers) &&
+    x.headers.length &&
+    Array.isArray(x.rows) &&
+    x.rows.length
+  ) {
+    const h = x.headers.slice(0, 6);
+    html += table(
+      h.map((a) => esc(a)),
+      x.rows
+        .filter(Array.isArray)
+        .slice(0, 40)
+        .map(
+          (row) =>
+            "<tr>" +
+            h.map((_, i) => "<td>" + esc(row[i]) + "</td>").join("") +
+            "</tr>",
+        )
+        .join(""),
+      h.map(() => 100 / h.length),
+    );
+  }
+  if (x.sources?.length)
+    html +=
+      "<h3>Sources</h3>" +
+      x.sources
+        .map((s, i) =>
+          btn(esc(s.text.slice(0, 140)), "sourceOpen(" + i + ")", "result"),
+        )
+        .join("");
+  $("answer").innerHTML = html;
+}
+
 boot();
