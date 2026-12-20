@@ -13,7 +13,7 @@ $("find").innerHTML =
   icon('<circle cx="10" cy="10" r="7.5"/><path d="M16 16L22 22"/>') +
   "Search <kbd>⌘ K</kbd>";
 const regions = ["South", "West", "Personal"],
-  labels = ["General notes", "NGOs", "People"],
+  labels = ["General notes", "NGOs", "People", "", "Operations", "DFP 2.0"],
   fmt = (d, opt) => new Date(d).toLocaleDateString("en-GB", opt),
   day = (d) => fmt(d, { weekday: "long", day: "numeric", month: "long" }),
   date = (d) => fmt(d, { day: "numeric", month: "short" }),
@@ -151,7 +151,7 @@ function merge(base, mine, theirs) {
       // People are a plain list that notes point into by position, so they
       // merge only as a whole.
       if (
-        ["notes", "tasks", "centres", "orgs"].includes(k) &&
+        ["notes", "tasks", "centres", "orgs", "schools"].includes(k) &&
         [b[k], m[k], t[k]].every(Array.isArray)
       ) {
         value = mergeRows(b[k], m[k], t[k]);
@@ -313,6 +313,16 @@ function describe(x) {
   if (typeof x === "string") return x;
   return [
     x.ngo,
+    x.pm,
+    x.state,
+    x.stage,
+    x.details,
+    x.reached,
+    x.scheduled,
+    x.visit,
+    x.cost,
+    x.supply,
+    x.issues,
     x.name,
     x.title,
     x.text,
@@ -457,6 +467,7 @@ function go(a, b) {
   r = a;
   v = b;
   filter = "";
+  pmFilter = condition = phrase = column = locationFilter = "";
   expanded.clear();
   collapsed.clear();
   limit = 2;
@@ -466,8 +477,8 @@ function changeRegion(a) {
   go(a, a === 2 ? 0 : personal() ? 0 : v);
 }
 function render() {
-  document.querySelector("main").classList.toggle("wide", v === 1);
-  if (v === 1) syncOrgs();
+  document.querySelector("main").classList.toggle("wide", v === 1 || v >= 4);
+  if (v === 1 || v === 4) syncOrgs();
   save();
   if (vault) keepPeople();
   $("lock").hidden = !vault;
@@ -483,7 +494,7 @@ function render() {
       )
       .join("") +
     "</div>";
-  $("tabs").innerHTML = (personal() ? [3, 0] : [0, 1, 2])
+  $("tabs").innerHTML = (personal() ? [3, 0] : [0, 1, 4, 5, 2])
     .map((i) =>
       btn(
         (personal() ? (i ? "To-do" : "Feedback received") : labels[i]) +
@@ -494,6 +505,17 @@ function render() {
     )
     .join("");
   $("tabs").scrollLeft = 0;
+  if (v === 1 || v >= 4) {
+    $("foot").textContent = "";
+    $("bar").innerHTML =
+      '<div class="bar box"><input id="query" type="search" aria-label="Search" placeholder="' +
+      (v === 5 ? "Search schools or states…" : "Search NGOs, PMs or notes…") +
+      '" value="' +
+      esc(filter) +
+      '" oninput="filter=this.value;sheet()"></div>';
+    sheet();
+    return;
+  }
   if ((v === 2 || personal()) && !vault) {
     gate();
     return;
@@ -1166,13 +1188,7 @@ function syncOrgs() {
       D().orgs.push({ ngo: c.ngo, id: uid(), history: [] });
     }
 }
-const sections = [
-  "Context",
-  "Best practices",
-  "Feedback",
-  "Note",
-  "Actionables",
-];
+const sections = ["Note", "Best practices", "Feedback"];
 const heading = (k) => (k === "Note" ? "Notes" : k);
 const recordById = (id) =>
   D()
@@ -1185,6 +1201,16 @@ const childrenOf = (o) =>
 const recordText = (x) =>
   [
     x.ngo,
+    x.pm,
+    x.state,
+    x.stage,
+    x.details,
+    x.reached,
+    x.scheduled,
+    x.visit,
+    x.cost,
+    x.supply,
+    x.issues,
     x.name,
     x.founder?.name,
     x.founder?.text,
@@ -1196,7 +1222,8 @@ function profile(id) {
   form(
     o ? "Edit NGO" : "Add NGO",
     field("ngo", "NGO name", o?.ngo) +
-      field("founder", "Founder name", o?.founder?.name, "text", false) +
+      field("pm", "PM name", o?.pm, "text", false) +
+      field("founder", "Head name", o?.founder?.name, "text", false) +
       field(
         "context",
         "NGO context · story and background",
@@ -1215,6 +1242,8 @@ function profile(id) {
       if (o) childrenOf(o).forEach((c) => (c.ngo = x.ngo));
       else D().orgs.push(a);
       a.ngo = x.ngo;
+      a.pm = x.pm;
+      pmFilter = condition = "";
       a.founder = { name: x.founder, text: o?.founder?.text || "", phone: "" };
       const old = entries(a, "Context")[0];
       if (x.context !== (old?.text ?? a.founder.text))
@@ -1223,136 +1252,495 @@ function profile(id) {
     },
   );
 }
-const isOpen = (id, kids, term) =>
-  !collapsed.has(id) &&
-  (expanded.has(id) ||
-    !!(
-      term &&
-      kids.some((c) =>
-        norm(c.name + " " + c.history.map((h) => h.text).join(" ")).includes(
-          term,
-        ),
-      )
-    ));
-function toggleOrg(id) {
-  const kids = childrenOf(recordById(id));
-  if (kids.length === 1) return historyOf(kids[0].id);
-  if (!kids.length) return historyOf(id, "Context");
-  if (isOpen(id, kids, norm(filter))) {
-    expanded.delete(id);
-    collapsed.add(id);
-  } else {
-    expanded.add(id);
-    collapsed.delete(id);
-  }
-  sheet();
-}
 const padlock = icon(
   '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 018 0v3M12 14v3"/>',
 );
-function sheet() {
-  const b = D(),
-    term = norm(filter);
-  const orgs = b.orgs
-    .slice()
-    .sort((a, b) => a.ngo.localeCompare(b.ngo))
-    .filter((o) =>
-      [o, ...childrenOf(o)].some((x) => norm(recordText(x)).includes(term)),
-    );
-  function cell(x, k) {
-    const list = entries(x, k);
-    const txt = list[0]?.text ?? (k === "Context" ? x.founder?.text : "");
-    const old = b.tasks.filter((t) => t.link === x.id && !t.done);
-    const display = txt || (k === "Actionables" && old[0]?.text);
-    return (
-      '<div class="slot"><small>' +
-      heading(k) +
-      "</small>" +
-      btn(
-        display ? "<span>" + esc(display) + "</span>" : "+ Add",
-        "historyOf('" + x.id + "','" + k + "')",
-        display ? "excerpt" : "write",
+const stages = [
+  "Schools identified",
+  "Schools shortlisted",
+  "Visits completed",
+];
+let stage = 0,
+  best = false,
+  locationFilter = "",
+  pmFilter = "",
+  condition = "",
+  column = "",
+  phrase = "";
+const schoolList = () => D().schools ?? [];
+function options(values, selected) {
+  return values
+    .map(
+      (x) =>
+        "<option " +
+        (x === selected ? "selected" : "") +
+        ">" +
+        esc(x) +
+        "</option>",
+    )
+    .join("");
+}
+function choice(label, values, selected, action) {
+  return (
+    '<select aria-label="' +
+    label +
+    '" onchange="' +
+    action +
+    '"><option value="">' +
+    label +
+    "</option>" +
+    options(values, selected) +
+    "</select>"
+  );
+}
+function pick(name, label, values, selected) {
+  return (
+    "<label>" +
+    label +
+    '<select name="' +
+    name +
+    '">' +
+    options(values, selected) +
+    "</select></label>"
+  );
+}
+function table(head, rows, widths) {
+  return (
+    '<div class="dataWrap"><table class="dataGrid ' +
+    (v === 5 && !best ? "pipeline" : "") +
+    ' "><colgroup>' +
+    widths.map((x) => '<col style="width:' + x + '%">').join("") +
+    "</colgroup><thead><tr>" +
+    head.map((x) => "<th>" + x + "</th>").join("") +
+    "</tr></thead><tbody>" +
+    rows +
+    "</tbody></table></div>"
+  );
+}
+function cellButton(label, action, value, css = "") {
+  return (
+    '<button class="datum ' +
+    css +
+    '" type="button" aria-label="' +
+    esc(label) +
+    '" onclick="' +
+    action +
+    '"><span>' +
+    esc(value) +
+    "</span></button>"
+  );
+}
+const unique = (xs) =>
+  [...new Set(xs.filter(Boolean))].sort((a, b) => a.localeCompare(b));
+function schoolEdit(id) {
+  const old = schoolList().find((x) => x.id === id);
+  const states = unique([
+    ...schoolList().map((x) => x.state),
+    ...(r
+      ? ["Maharashtra", "Gujarat", "Goa", "Rajasthan", "Madhya Pradesh"]
+      : [
+          "Karnataka",
+          "Tamil Nadu",
+          "Andhra Pradesh",
+          "Telangana",
+          "Kerala",
+          "Puducherry",
+        ]),
+  ]);
+  form(
+    old ? "Edit school" : "New school",
+    field("name", "School name", old?.name) +
+      field("state", "State", old?.state || locationFilter).replace(
+        "<input ",
+        '<input list="stateList" ',
       ) +
-      "</div>"
-    );
+      '<datalist id="stateList">' +
+      options(states) +
+      "</datalist>" +
+      (best
+        ? ""
+        : pick("stage", "Stage", stages, old?.stage || stages[stage]) +
+          pick("reached", "Contacted", ["No", "Yes"], old?.reached) +
+          pick("scheduled", "Visit scheduled", ["No", "Yes"], old?.scheduled) +
+          field("visit", "Visit date (optional)", old?.visit, "date", false)) +
+      field("details", best ? "Details" : "Notes", old?.details, "area", false),
+    (data) => {
+      if (!data.name || !data.state) return false;
+      const rows = (D().schools ??= []);
+      data.state =
+        states.find((x) => norm(x) === norm(data.state)) || data.state;
+      if (
+        rows.some(
+          (x) =>
+            x !== old &&
+            x.best === best &&
+            identity(x.state, x.name) === identity(data.state, data.name),
+        )
+      ) {
+        alert("This school is already listed for that state.");
+        return false;
+      }
+      if (!best) {
+        if (data.visit) data.scheduled = "Yes";
+        if (data.stage === stages[2]) data.reached = "Yes";
+        stage = stages.indexOf(data.stage);
+      }
+      if (old) Object.assign(old, data);
+      else rows.push({ ...data, id: uid(), best });
+      if (locationFilter) locationFilter = data.state;
+      filter = "";
+    },
+    old
+      ? () => {
+          D().schools = schoolList().filter((x) => x !== old);
+          locationFilter = "";
+        }
+      : null,
+  );
+  if (!best) {
+    const f = $("edit").elements;
+    f.visit.onchange = () => {
+      if (f.visit.value) f.scheduled.value = "Yes";
+    };
+    f.scheduled.onchange = () => {
+      if (f.scheduled.value === "No") f.visit.value = "";
+    };
   }
-  function line(o) {
-    const kids = childrenOf(o),
-      id = o.id,
-      open = isOpen(id, kids, term);
-    const detail =
-      kids.length === 1
-        ? esc(kids[0].name) + " ↗"
-        : kids.length > 1
-          ? (open ? "▾ " : "▸ ") + kids.length + " centres"
-          : "";
-    return (
-      '<section class="orgBlock"><div class="directoryRow"><div class="identity">' +
-      btn(esc(o.ngo), "toggleOrg('" + id + "')", "orgTitle") +
-      (detail ? btn(detail, "toggleOrg('" + id + "')", "branch") : "") +
-      '<div class="pair">' +
-      btn("Edit NGO", "profile('" + id + "')") +
-      btn("+ Centre", "centre(null,'" + id + "')") +
-      '</div></div><div class="founderCell"><small>Founder</small>' +
-      btn(esc(o.founder?.name || "+ Founder"), "profile('" + id + "')") +
-      btn(
-        padlock + (o.hasContact ? "••••••" : "Contact"),
-        "contactPrompt('" + id + "')",
-        "masked",
-      ) +
-      "</div>" +
-      sections.map((k) => cell(o, k)).join("") +
-      "</div>" +
-      (kids.length > 1 && open
-        ? kids
-            .map(
-              (c) =>
-                '<div class="directoryRow childLine"><div class="identity">' +
-                btn(
-                  icon('<path d="M5 4v8q0 3 3 3h12m-5-5 5 5-5 5"/>') +
-                    esc(c.name),
-                  "historyOf('" + c.id + "')",
-                  "orgTitle",
-                ) +
-                btn("Edit centre", "centre('" + c.id + "')", "branch") +
-                "</div><div></div>" +
-                sections.map((k) => cell(c, k)).join("") +
-                "</div>",
-            )
-            .join("")
-        : "") +
-      "</section>"
+}
+function schoolView() {
+  const pool = schoolList().filter((x) => x.best === best),
+    states = unique(pool.map((x) => x.state));
+  const list = pool
+    .filter(
+      (x) =>
+        (!locationFilter || x.state === locationFilter) &&
+        norm([x.name, x.state, x.details, x.visit].join(" ")).includes(
+          norm(filter),
+        ),
+    )
+    .sort(
+      (a, b) => a.state.localeCompare(b.state) || a.name.localeCompare(b.name),
     );
+  const selected = list.filter((x) => best || x.stage === stages[stage]);
+  const modes = ["New partnership pipeline", "Best school repository"]
+    .map((x, i) =>
+      btn(
+        x,
+        "best=" + !!i + ";locationFilter='';filter='';render()",
+        best === !!i ? "mode on" : "mode",
+      ),
+    )
+    .join("");
+  const toggles = best
+    ? ""
+    : '<div class="segments">' +
+      stages
+        .map((x, i) =>
+          btn(
+            x + " <b>" + list.filter((a) => a.stage === x).length + "</b>",
+            "stage=" + i + ";schoolView()",
+            i === stage ? "on" : "",
+          ),
+        )
+        .join("") +
+      "</div>";
+  let body = "",
+    prev = "";
+  for (const x of selected) {
+    const edit = "schoolEdit('" + x.id + "')";
+    if (best && prev !== x.state) {
+      prev = x.state;
+      body +=
+        '<tr class="stateRow"><td colspan="2">' + esc(prev) + "</td></tr>";
+    }
+    body +=
+      "<tr><td>" + cellButton("Edit " + x.name, edit, x.name, "dark") + "</td>";
+    if (!best)
+      body +=
+        "<td>" +
+        esc(x.state) +
+        "</td><td>" +
+        cellButton(
+          "Contacted",
+          edit,
+          x.reached,
+          x.reached === "Yes" ? "positive" : "",
+        ) +
+        "</td><td>" +
+        cellButton(
+          "Visit",
+          edit,
+          (stage === 2 ? "Completed" : x.scheduled) +
+            (x.visit ? " · " + date(Date.parse(x.visit + "T12:00")) : ""),
+        ) +
+        "</td>";
+    body += "<td>" + cellButton("Details", edit, x.details) + "</td></tr>";
   }
   $("page").innerHTML =
-    '<div class="directoryTools"><div><h2>' +
-    regions[r] +
-    " NGOs</h2><small>" +
-    orgs.length +
-    (term ? " of " + b.orgs.length : "") +
-    " NGOs · " +
-    b.centres.length +
-    " centres</small></div><div>" +
-    btn("Import CSV", "uploadCSV()", "light") +
-    btn(padlock + "Export contacts", "contactPrompt()", "light") +
-    btn("+ Add centre", "centre()", "light") +
-    btn("+ Add NGO", "profile()", "rose") +
+    '<div class="toolbar"><div class="modes">' +
+    modes +
+    "</div><div>" +
+    choice(
+      "All states",
+      states,
+      locationFilter,
+      "locationFilter=this.value;schoolView()",
+    ) +
+    btn("New school", "schoolEdit()", "rose") +
     "</div></div>" +
-    (orgs.length
-      ? '<div class="directory"><div class="directoryRow titles">' +
-        ["NGO", "Founder & contact", ...sections.map(heading)]
-          .map((k) => "<div>" + k + "</div>")
-          .join("") +
-        "</div>" +
-        orgs.map(line).join("") +
-        "</div>"
+    toggles +
+    (best
+      ? table(["School", "Details"], body, [38, 62])
+      : table(
+          [
+            "School",
+            "State",
+            "Contacted",
+            stage === 2 ? "Visit" : "Visit scheduled",
+            "Notes",
+          ],
+          body,
+          [25, 17, 13, 20, 25],
+        )) +
+    (body
+      ? ""
       : empty(
-          term
-            ? "No matches. Try another name."
-            : "Add an NGO or import your centres to get started.",
+          filter || locationFilter
+            ? "No matching schools."
+            : best
+              ? "No schools in the repository yet."
+              : "No schools at this stage.",
+        ));
+}
+function opsEdit(id) {
+  const o = recordById(id);
+  form(
+    o.ngo,
+    pick(
+      "cost",
+      "Cost ID",
+      ["Unconfirmed", "Raised", "Pending", "Not required"],
+      o.cost,
+    ) +
+      field("supply", "Supply issues", o.supply, "area", false) +
+      field("issues", "Other issues", o.issues, "area", false),
+    (data) => Object.assign(o, data, { updated: Date.now() }),
+  );
+}
+function filterDialog() {
+  const names =
+    v === 4
+      ? ["PM", "NGO", "Cost ID", "Supply issues", "Other issues"]
+      : [
+          "PM",
+          "NGO",
+          "Head",
+          "Contact",
+          "Context",
+          "Notes",
+          "Centre",
+          "Centre notes",
+        ];
+  form(
+    "Filter",
+    pick("column", "Column", names, column) +
+      pick(
+        "condition",
+        "Match",
+        ["Contains", "Is empty", "Is filled"],
+        condition,
+      ) +
+      field("phrase", "Text", phrase, "text", false),
+    (x) => {
+      column = x.column;
+      condition = x.condition;
+      phrase = x.phrase;
+      if (condition === "Contains" && !phrase) condition = "";
+    },
+  );
+  const f = $("edit").elements;
+  f.condition.onchange = () =>
+    (f.phrase.parentElement.hidden = f.condition.value !== "Contains");
+  f.condition.onchange();
+}
+const contextText = (o) =>
+  entries(o, "Context")[0]?.text ?? o.founder?.text ?? "";
+const otherNotes = (o) => o.history.filter((h) => h.kind !== "Context");
+function sheet() {
+  if (v === 5) return schoolView();
+  const ops = v === 4;
+  const orgs = D()
+    .orgs.filter((o) => {
+      const kids = childrenOf(o);
+      const vals = {
+        PM: o.pm,
+        NGO: o.ngo,
+        Head: o.founder?.name,
+        Contact: o.hasContact ? "Masked" : "",
+        Context: contextText(o),
+        Notes: otherNotes(o)
+          .map((h) => h.text)
+          .join(" "),
+        Centre: kids.map((c) => c.name).join(" "),
+        "Centre notes": kids
+          .flatMap((c) => c.history.map((h) => h.text))
+          .join(" "),
+        "Cost ID": o.cost || "Unconfirmed",
+        "Supply issues": o.supply,
+        "Other issues": o.issues,
+      };
+      const val = vals[column] || "";
+      return (
+        (!pmFilter || (o.pm || "Unassigned") === pmFilter) &&
+        (!condition ||
+          (condition === "Is empty"
+            ? !val
+            : condition === "Is filled"
+              ? !!val
+              : norm(val).includes(norm(phrase)))) &&
+        norm([...Object.values(vals), recordText(o)].join(" ")).includes(
+          norm(filter),
+        )
+      );
+    })
+    .sort((a, b) => a.ngo.localeCompare(b.ngo));
+  const pm = choice(
+    "All PMs",
+    unique(D().orgs.map((o) => o.pm || "Unassigned")),
+    pmFilter,
+    "pmFilter=this.value;sheet()",
+  );
+  const tools =
+    pm +
+    btn("Filter", "filterDialog()", "light") +
+    (condition
+      ? btn(esc(column) + " ×", "condition=phrase='';sheet()", "chip selected")
+      : "");
+  const actions = ops
+    ? ""
+    : btn("Import CSV", "uploadCSV()", "light") +
+      btn(padlock + "Export", "contactPrompt()", "light") +
+      btn("New centre", "centre()", "light") +
+      btn("New NGO", "profile()", "rose");
+  let rows = "";
+  for (const o of orgs) {
+    const id = o.id,
+      kids = childrenOf(o),
+      edit = "profile('" + id + "')",
+      op = "opsEdit('" + id + "')",
+      notes = otherNotes(o);
+    if (ops) {
+      rows +=
+        "<tr>" +
+        [
+          o.pm,
+          o.ngo,
+          o.cost || "Unconfirmed",
+          o.supply,
+          o.issues,
+          o.updated ? date(o.updated) : "",
+        ]
+          .map(
+            (x, i) =>
+              "<td>" +
+              cellButton(
+                ["PM", "NGO", "Cost ID", "Supply", "Issues", "Updated"][i],
+                op,
+                x,
+                i === 1 ? "dark" : i === 2 && x === "Raised" ? "positive" : "",
+              ) +
+              "</td>",
+          )
+          .join("") +
+        "</tr>";
+      continue;
+    }
+    const open = expanded.has(id),
+      single = kids.length === 1;
+    const nameAction = single
+      ? "historyOf('" + kids[0].id + "')"
+      : kids.length
+        ? "toggleOrg('" + id + "')"
+        : edit;
+    rows +=
+      "<tr><td>" +
+      cellButton("Edit PM", edit, o.pm) +
+      '</td><td><div class="orgName">' +
+      cellButton(o.ngo, nameAction, o.ngo, "dark") +
+      btn(
+        '<span aria-label="Edit NGO" title="Edit NGO">' +
+          icon('<path d="m4 16 12-12 4 4-12 12H4zM14 6l4 4"/>') +
+          "</span>",
+        edit,
+        "pencil",
+      ) +
+      "</div>" +
+      (kids.length > 1
+        ? btn(
+            (open ? "▾ " : "▸ ") + kids.length + " centres",
+            nameAction,
+            "branch",
+          )
+        : single && norm(kids[0].name) !== norm(o.ngo)
+          ? btn(esc(kids[0].name), nameAction, "branch")
+          : "") +
+      "</td><td>" +
+      cellButton("Edit head", edit, o.founder?.name) +
+      '<button class="secret" aria-label="Head contact" onclick="contactPrompt(\'' +
+      id +
+      "')\">" +
+      padlock +
+      (o.hasContact ? "••••••" : "") +
+      "</button></td><td>" +
+      cellButton("Context", edit, contextText(o)) +
+      "</td><td>" +
+      cellButton("Notes", "historyOf('" + id + "')", notes[0]?.text) +
+      "</td></tr>";
+    if (open && kids.length > 1)
+      for (const c of kids) {
+        const fn = "historyOf('" + c.id + "')";
+        rows +=
+          '<tr class="kid"><td></td><td colspan="2">' +
+          cellButton(c.name, fn, c.name) +
+          '</td><td colspan="2">' +
+          cellButton("Centre notes", fn, c.history[0]?.text) +
+          "</td></tr>";
+      }
+  }
+  $("page").innerHTML =
+    '<div class="toolbar"><div>' +
+    tools +
+    "</div><div>" +
+    actions +
+    "</div></div>" +
+    (ops
+      ? table(
+          ["PM", "NGO", "Cost ID", "Supply issues", "Other issues", "Updated"],
+          rows,
+          [13, 24, 15, 19, 18, 11],
+        )
+      : table(
+          ["PM", "NGO", "Head & contact", "Context", "Notes"],
+          rows,
+          [12, 25, 18, 22, 23],
+        )) +
+    (rows
+      ? ""
+      : empty(
+          D().orgs.length
+            ? "No matching NGOs."
+            : "No NGOs in " + regions[r] + " yet.",
         ));
   $("foot").textContent =
-    "Select a field to see its history or add an entry. Keep contact details in the locked field.";
+    orgs.length +
+    " NGOs · " +
+    orgs.reduce((n, o) => n + childrenOf(o).length, 0) +
+    " centres";
+}
+function toggleOrg(id) {
+  if (expanded.has(id)) expanded.delete(id);
+  else expanded.add(id);
+  sheet();
 }
 function historyOf(id, kind = "Note") {
   const c = recordById(id);
@@ -1364,34 +1752,39 @@ function historyOf(id, kind = "Note") {
       (child
         ? btn("Edit centre", "centre('" + id + "')")
         : btn("Edit NGO", "profile('" + id + "')") +
-          btn("+ Add centre", "centre(null,'" + id + "')")) +
+          btn("New centre", "centre(null,'" + id + "')")) +
       "</div>" +
-      '<form id="record"><label>Section<select name="kind">' +
-      sections
-        .map(
-          (k) =>
-            '<option value="' +
-            k +
-            '" ' +
-            (k === kind ? "selected" : "") +
-            ">" +
-            heading(k) +
-            "</option>",
-        )
-        .join("") +
-      "</select></label>" +
+      '<form id="record">' +
+      (child
+        ? '<input type="hidden" name="kind" value="Note">'
+        : '<label>Section<select name="kind">' +
+          sections
+            .map(
+              (k) =>
+                '<option value="' +
+                k +
+                '" ' +
+                (k === kind ? "selected" : "") +
+                ">" +
+                heading(k) +
+                "</option>",
+            )
+            .join("") +
+          "</select></label>") +
       field(
         "note",
         kind === "Best practices"
           ? "What makes this NGO or centre special?"
-          : "New entry",
+          : child
+            ? "Centre notes"
+            : "Notes",
         "",
         "area",
       ) +
       voiceBtn("record") +
       ' <button class="rose">Save entry</button></form>' +
       (c.founder?.text
-        ? '<p class="body"><small>Founder context</small><br>' +
+        ? '<p class="body"><small>Head context</small><br>' +
           esc(c.founder.text) +
           "</p>"
         : "") +
@@ -1447,8 +1840,8 @@ function contactPrompt(id) {
   const region = r;
   pop(
     id
-      ? recordById(id).ngo + " · Founder contact"
-      : "Export " + regions[r] + " founder contacts",
+      ? recordById(id).ngo + " · Head contact"
+      : "Export " + regions[r] + " NGO directory",
     '<form id="verify" autocomplete="off">' +
       field("pass", "Private password", "", "password") +
       '<button class="rose">' +
@@ -1475,9 +1868,51 @@ function contactPrompt(id) {
             .replace(/^([\s]*[=+@-])/, "'$1")
             .replaceAll('"', '""') +
           '"';
+        const log = (items) =>
+          items
+            .map(
+              (h) =>
+                new Date(h.d).toISOString().slice(0, 10) +
+                " · " +
+                (h.kind || "Note") +
+                " · " +
+                h.text,
+            )
+            .join("\n");
         const csv = [
-          ["NGO name", "Founder name", "Phone or email"],
-          ...out.rows.map((x) => [x.ngo, x.founder, x.contact]),
+          [
+            "PM",
+            "NGO",
+            "Head",
+            "Phone or email",
+            "Context",
+            "Notes",
+            "Centre",
+            "Centre notes",
+            "Cost ID",
+            "Supply issues",
+            "Other issues",
+            "Head background",
+            "Context history",
+          ],
+          ...out.rows.flatMap((x) => {
+            const o = x.org;
+            return (x.kids.length ? x.kids : [null]).map((c) => [
+              o.pm || "",
+              o.ngo,
+              x.founder,
+              x.contact,
+              contextText(o),
+              log(otherNotes(o)),
+              c?.name || "",
+              log(c?.history || []),
+              o.cost || "",
+              o.supply || "",
+              o.issues || "",
+              o.founder?.text || "",
+              log(entries(o, "Context")),
+            ]);
+          }),
         ]
           .map((row) => row.map(quote).join(","))
           .join("\r\n");
@@ -1485,7 +1920,7 @@ function contactPrompt(id) {
         a.href = URL.createObjectURL(
           new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" }),
         );
-        a.download = regions[r] + "-founder-contacts.csv";
+        a.download = regions[r] + "-NGOs.csv";
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 1500);
         modal.close();
@@ -1496,7 +1931,7 @@ function contactPrompt(id) {
       pop(
         recordById(id).ngo,
         '<form id="contactEdit" autocomplete="off">' +
-          field("value", "Founder phone or email", out.value, "text", false) +
+          field("value", "Head phone or email", out.value, "text", false) +
           '<div class="actions">' +
           btn("Hide", "modal.close()", "light") +
           '<button class="rose">Save & hide</button></div><p role="alert" id="contactError"></p></form>',
@@ -1596,7 +2031,7 @@ function centre(id, parent) {
 function templateCSV() {
   let a = document.createElement("a");
   a.href = URL.createObjectURL(
-    new Blob(["Centre name,NGO name\r\n"], { type: "text/csv" }),
+    new Blob(["Centre name,NGO name,PM name\r\n"], { type: "text/csv" }),
   );
   a.download = "DFP-centres.csv";
   a.click();
@@ -1630,12 +2065,13 @@ function readCSV(s) {
 function uploadCSV() {
   pop(
     "Import NGOs and centres into " + regions[r],
-    '<p class="quiet">Use two columns in order. First <b>Centre name</b>, then <b>NGO name</b>. Leave Centre name blank to add just the NGO. A header row is optional.</p>' +
+    '<p class="quiet">Use Centre name, NGO name and optionally PM name. A supplied PM updates the NGO assignment. Leave Centre name blank to add just the NGO. A header row is optional.</p>' +
       btn("Download CSV template", "templateCSV()", "sub light") +
       '<input id="file" type="file" accept=".csv,text/csv"><div id="preview"></div><p class="sub">Names are matched ignoring case and extra spaces. New pairs are added. Missing rows stay in the notebook. Renames count as new pairs.</p><div class="actions">' +
       btn("Cancel", "modal.close()") +
       '<button class="rose" id="importBtn" disabled>Import</button></div>',
   );
+  const assignments = new Map();
   let f = $("file"),
     p = $("preview"),
     button = $("importBtn"),
@@ -1652,19 +2088,19 @@ function uploadCSV() {
       let headers = (data[0] || []).map((x) => norm(x).replace(/[^a-z]/g, "")),
         a = 1,
         b = 0;
-      if (headers.length !== 2)
-        throw Error(
-          "Use exactly two columns, Centre name followed by NGO name.",
-        );
-      let ngoHeader = (x) =>
-          ["ngo", "ngoname", "organisation", "organization"].includes(x),
-        centreHeader = (x) =>
-          ["centre", "centrename", "center", "centername"].includes(x);
-      if (ngoHeader(headers[0]) && centreHeader(headers[1]))
-        throw Error(
-          "Swap your columns so Centre name comes first and NGO name second.",
-        );
-      if (centreHeader(headers[0]) && ngoHeader(headers[1])) data.shift();
+      let pm = -1;
+      const pos = (keys) => headers.findIndex((x) => keys.includes(x));
+      const ai = pos(["ngo", "ngoname", "organisation", "organization"]),
+        bi = pos(["centre", "centrename", "center", "centername"]);
+      if (ai >= 0 && bi >= 0) {
+        a = ai;
+        b = bi;
+        pm = pos(["pm", "pmname", "portfoliomanager"]);
+        data.shift();
+      } else if (headers.length === 3) pm = 2;
+      if (headers.length !== (pm < 0 ? 2 : 3))
+        throw Error("Use Centre name, NGO name and optionally PM name.");
+      assignments.clear();
       let seen = new Set(D().centres.map((x) => identity(x.ngo, x.name))),
         orgNames = new Set(D().orgs.map((o) => norm(o.ngo))),
         skip = 0,
@@ -1674,9 +2110,18 @@ function uploadCSV() {
       for (let row of data) {
         let ngo = row[a],
           name = row[b];
-        if (!ngo || row.length !== 2) {
+        if (!ngo || row.length !== headers.length) {
           skip++;
           continue;
+        }
+        if (row[pm]) {
+          const key = norm(ngo);
+          if (
+            assignments.has(key) &&
+            norm(assignments.get(key)) !== norm(row[pm])
+          )
+            throw Error("Multiple PMs for " + ngo);
+          assignments.set(key, row[pm]);
         }
         let k = identity(ngo, name);
         if (!name ? orgNames.has(norm(ngo)) : seen.has(k)) {
@@ -1706,19 +2151,26 @@ function uploadCSV() {
               "</div>",
           )
           .join("");
-      button.disabled = !csvRows.length;
+      p.insertAdjacentHTML(
+        "beforeend",
+        "<p>" + assignments.size + " PM assignments</p>",
+      );
+      button.disabled = !csvRows.length && !assignments.size;
     } catch (e) {
       p.textContent = e.message;
     }
   };
   button.onclick = () => {
-    if (!csvRows.length) return;
     let old = D().centres;
     D().centres = old.concat(csvRows.filter((x) => x.name));
     for (const x of csvRows)
       if (!x.name) D().orgs.push({ id: x.id, ngo: x.ngo, history: [] });
     syncOrgs();
-    notify(csvRows.length + " rows added to " + regions[r]);
+    for (const o of D().orgs)
+      if (assignments.has(norm(o.ngo))) o.pm = assignments.get(norm(o.ngo));
+    notify(
+      csvRows.length + " new rows · " + assignments.size + " PM assignments",
+    );
     csvRows = [];
     modal.close();
     go(r, 1);
@@ -1738,6 +2190,12 @@ function searchAll(scope = false) {
       ]);
   else
     all = db.flatMap((b, i) => [
+      ...(b.schools || []).map((x) => [
+        i,
+        x.id,
+        x.name,
+        [x.state, x.details, x.stage].join(" "),
+      ]),
       ...b.notes.map((n) => [
         i,
         n.id,
@@ -1797,6 +2255,14 @@ function jump(id, i = r, priv = false) {
   modal.close();
   if (!priv && i !== 2) {
     let b = db[i];
+    const school = b.schools?.find((x) => x.id === id);
+    if (school) {
+      best = school.best;
+      stage = Math.max(0, stages.indexOf(school.stage));
+      go(i, 5);
+      schoolEdit(id);
+      return;
+    }
     if (b.notes.some((n) => n.id === id)) go(i, 0);
     else {
       go(i, 1);

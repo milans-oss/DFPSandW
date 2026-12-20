@@ -49,6 +49,19 @@ function valid(data, priv) {
           return true;
         }
         return (
+          (b.schools === undefined ||
+            b.schools.every(
+              (x) =>
+                record(x) &&
+                typeof x.best === "boolean" &&
+                str(x.name) &&
+                str(x.state) &&
+                str(x.details) &&
+                (x.best ||
+                  ["stage", "visit", "scheduled", "reached"].every((k) =>
+                    str(x[k]),
+                  )),
+            )) &&
           b.people.every(str) &&
           (priv || !b.people.length) &&
           b.notes.every(
@@ -71,6 +84,9 @@ function valid(data, priv) {
               (c) =>
                 record(c) &&
                 str(c.ngo) &&
+                ["pm", "cost", "supply", "issues"].every(
+                  (k) => c[k] === undefined || str(c[k]),
+                ) &&
                 (!c.hasContact || typeof c.hasContact === "boolean") &&
                 (j || str(c.name)) &&
                 (!c.founder ||
@@ -121,8 +137,15 @@ function publicData(current) {
 function changes(old, data) {
   const out = [];
   data.forEach((b, i) => {
-    for (const key of ["people", "notes", "tasks", "centres", "orgs"]) {
-      const map = (rows) => new Map(rows.map((x, j) => [x.id ?? j, x]));
+    for (const key of [
+      "people",
+      "notes",
+      "tasks",
+      "centres",
+      "orgs",
+      "schools",
+    ]) {
+      const map = (rows = []) => new Map(rows.map((x, j) => [x.id ?? j, x]));
       const a = map(old[i][key]),
         z = map(b[key]);
       const label =
@@ -134,6 +157,7 @@ function changes(old, data) {
           tasks: i === 2 ? "To-do" : "Reminder",
           centres: "Centre",
           orgs: "NGO",
+          schools: "School",
         }[key];
       for (const id of new Set([...a.keys(), ...z.keys()])) {
         let before = a.get(id),
@@ -267,7 +291,17 @@ export default async function handler(req, res) {
           founder: o.founder?.name || "",
           contact: contactFor(current, region, o),
         }));
-        if (op === "exportContacts") return res.json({ rows });
+        if (op === "exportContacts") {
+          const b = current.data[region],
+            key = (x) => x.trim().replace(/\s+/g, " ").toLowerCase();
+          return res.json({
+            rows: rows.map((x, j) => ({
+              ...x,
+              org: b.orgs[j],
+              kids: b.centres.filter((c) => key(c.ngo) === key(x.ngo)),
+            })),
+          });
+        }
         const row = rows.find((o) => o.id === id);
         if (!row) return fail(404, "Refresh and select the NGO again.");
         return res.json({ value: row.contact, version: current.version });
@@ -332,6 +366,7 @@ export default async function handler(req, res) {
           nextData = current.data;
         } else {
           for (const [i, b] of current.data.entries()) {
+            if (b.schools && !data[i].schools) data[i].schools = b.schools;
             const ids = new Set(data[i].orgs.map((o) => o.id));
             if (b.orgs.some((o) => !ids.has(o.id)))
               return fail(400, "Cannot remove NGO profiles.");
