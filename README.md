@@ -1,5 +1,25 @@
 # DFP South and West
 
+## 5.7 · Cumulative visit coverage
+
+Replace the project files at the repository root with the contents of this ZIP. Keep the current environment and Supabase data. No SQL, CSV import or new key is needed.
+
+Open Visit. PMs start with their portfolio. Combined starts with the team and can choose who visited. Select a city, search or browse. Set Visited on, tap each place for that day, then change the date and tap the next group. Selected rows retain their dates. Tap again to deselect. Press Mark visited before closing. For a second visit to the same place on another day, save the first batch first. The Report button opens the full form immediately.
+
+Visited counts distinct directory places visited by anyone on the team across all dates. To visit shows the remaining places in the filtered portfolio, without implying a deadline. Each centre and state pairing counts once regardless of vendor. An NGO without centres counts as one place. An older NGO-only visit cannot establish coverage of individual centres. The NGO summary also uses all dates. Repeat visits update the latest date without increasing the count of distinct places.
+
+Reports due includes individual visits across all dates by the selected visitor with no note, photo or outcome. Imported last-visited dates are excluded. Tap a row, enter notes and save to update that visit. The directory uses city and state matches, without GPS tracking or verified pin positions.
+
+## 5.5 · Field visits
+
+Upload the contents of this ZIP to the repository root, including api/locations.js. Keep existing environment variables and database. No SQL, CSV reimport, Google API key or device location access is needed.
+
+Open Visit. Tap a highlighted state, pick a city or search by place, NGO or centre. The shortcuts show up to four cities and their matching entry counts. Choose a centre to prefill the visit report. Use Change place to return. The map is for state selection. City labels refer to the recorded locality, so nearby towns may be separate.
+
+The optional City field in Edit centre takes precedence. Otherwise the app tries to refresh city labels from the public DFP Centres 2026 My Maps KML on opening the picker. The server caches successful responses for six hours. If the feed is unavailable or a label cannot be matched, the bundled location index covers 251 of 277 distinct normalized centre and state combinations in the 5.4 regional files. Unmatched entries remain searchable by name and state. No personal contact details, addresses or precise coordinates are bundled in this index. The lookup keys are for matching only and do not provide confidentiality.
+
+Map adapted from MapSVG via @svg-maps/india, https://mapsvg.com/maps/india, CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ . Regions recoloured to show directory coverage.
+
 ## 5.4 · Centre assignments and Subgrant
 
 Replace the existing 5.3 project files at the repository root, including api/ and lib/. Retain your current environment variables and database. No SQL or database reset is required. The deployment ZIP contains application code only. Keep your regional data CSVs out of GitHub.

@@ -4273,11 +4273,10 @@ function partners() {
   return journalScope().flatMap((i) => db[i].orgs.map((o) => ({ i, o })));
 }
 function fieldStats() {
-  const all = partners(),
-    start = quarterStart();
+  const all = partners();
   return {
     total: all.length,
-    count: all.filter((x) => lastVisit(x.o) >= start).length,
+    count: all.filter((x) => !!lastVisit(x.o)).length,
     open: all.filter((x) => hasFollow(x.o)).length,
   };
 }
@@ -4296,7 +4295,7 @@ function passportBar() {
         total +
         " NGOs visited</strong><small>" +
         esc(name) +
-        " · This quarter" +
+        " · All time" +
         (open ? " · " + open + " awaiting follow-up" : "") +
         '</small><span class="stampTrack"><i style="width:' +
         (100 * count) / total +
@@ -4309,60 +4308,172 @@ function passportBar() {
     "</div>"
   );
 }
-function chooseVisit() {
-  const all = partners().sort(
-    (a, b) =>
-      Number(values54(group54(b.o, db[b.i]), "pm").includes(viewer)) -
-        Number(values54(group54(a.o, db[a.i]), "pm").includes(viewer)) ||
-      a.o.ngo.localeCompare(b.o.ngo),
-  );
-  pop(
-    "Field visit",
-    '<input id="visitFind" type="search" placeholder="Find an NGO or centre" aria-label="Find an NGO or centre"><div id="visitResults"></div>',
-  );
-  modal.classList.add("field46");
-  const q = $("visitFind");
-  function draw() {
-    const rows = all.filter(({ i, o }) =>
-      norm(
-        [
-          o.ngo,
-          joined54(o, "pm", db[i]),
-          joined54(o, "state", db[i]),
-          ...db[i].centres
-            .filter((c) => norm(c.ngo) === norm(o.ngo))
-            .map((c) => c.name),
-        ].join(" "),
-      ).includes(norm(q.value)),
-    );
-    $("visitResults").innerHTML =
-      rows
-        .map(({ i, o }) =>
-          btn(
-            esc(o.ngo) +
-              "<small>" +
-              esc(
-                [
-                  regions[i],
-                  joined54(o, "pm", db[i]),
-                  lastVisit(o)
-                    ? "Last visited " + visitLabel(lastVisit(o))
-                    : "",
-                ]
-                  .filter(Boolean)
-                  .join(" · "),
-              ) +
-              "</small>",
-            "visitForm(" + i + ",'" + o.id + "')",
-            "chooseOrg",
-          ),
-        )
-        .join("") || '<p class="soft">No matching NGO in the directory.</p>';
-  }
-  q.oninput = draw;
-  draw();
+const cityIndex55={"340040dc": "Subhani Nagar", "2c80bf3d": "Bollapalli Village", "445cfd61": "Piduguralla", "2af261d0": "Prakasam", "2388d17b": "Chirala", "5e606e89": "Bollapalli", "e05f0123": "Dande Colony", "dedb4300": "Gurralamadugu", "ad37bf86": "Kethagudipi", "190cdfd7": "Haripuram", "4a824f15": "Aspari", "e39d88fe": "Mangalagiri", "65859f94": "Madanapalle", "3b6a040b": "Kadapa", "b093e944": "Kadapa", "4dfddd6a": "Kolar", "9a4c6722": "Mundgod", "2d3d3271": "Madanapalle", "cc080fa1": "Madanapalle", "b726c1e": "Madanapalle", "dc9a31d6": "Madanapalle", "ee41074a": "Madanapalle", "b494e3b0": "Madanapalle", "ecb2f15b": "Madanapalle", "598eef3": "Madanapalle", "c7b321c9": "Madanapalle", "6d6ff8eb": "Madanapalle", "3c2c632f": "Madanapalle", "8d46f839": "Madanapalle", "6ba44d90": "Madanapalle", "3c3e36de": "Madanapalle", "a063fe4b": "Madanapalle", "ebf10570": "Madanapalle", "638e1063": "Madanapalle", "366c6561": "Madanapalle", "83900a8a": "Madanapalle", "1633b268": "Madanapalle", "5abd4b0f": "Madanapalle", "879c554d": "Madanapalle", "9f7432c": "Mysore", "b855126f": "Kollegal", "fff5e119": "Bengaluru", "d73e3f4f": "Madikeri", "2096f44c": "Bengaluru", "354ee86b": "Dharwad", "2f454512": "Belagavi", "610b9b0d": "Bengaluru", "2bb8c8b1": "Malur", "c78b784c": "Soraba", "87810710": "Bengaluru", "7c35e9cc": "Bengaluru", "64091d2b": "Bengaluru", "cf20d954": "Bengaluru", "3d4de567": "Bengaluru", "a700d9e9": "Bengaluru", "ea9ea7a8": "Bengaluru", "c39d1406": "Bengaluru", "576ab452": "Coorg", "f4b69391": "Coorg", "b899ed8c": "Bengaluru", "fd04783d": "Tirupati", "c1d6ebde": "Ananthpur", "7ff1445f": "Ananthpur", "836ad77f": "Ananthpur", "6e9b97fe": "Ananthpur", "e2bcee0e": "Shimoga", "9b1c83d9": "Bengaluru", "987abd42": "Bengaluru", "5f228ef0": "Mulbagal", "39897df5": "Bengaluru", "6389a793": "Bengaluru", "94909fd6": "Bengaluru", "27287749": "Hiriyur", "6e1b9881": "Bengaluru", "d17f15a0": "Bengaluru", "84f07c8d": "Sarguru", "c35523b2": "Heggadadevankote", "8bfaf394": "Bengaluru", "cecd4ea2": "Hyderabad", "821b172f": "Rangareddy", "cf47e978": "Hyderabad", "661e3ccc": "Bacharam", "8a4ea5c5": "Hyderabad", "c93b0da3": "Secunderabad", "8614233f": "Tirunelveli", "c9993527": "Tirunelveli", "8df35a3f": "Dindigul", "6228ea9b": "Theni", "3b49669f": "Theni", "84df5aea": "Dindigul", "93817489": "Kallakurichi", "c563ff43": "Kallakurichi", "cb8608f7": "Thiruninravur", "6a4e577a": "Thiruninravur", "36ad5a44": "Villupuram", "6bcaada0": "Thiruvallur", "db078f4e": "Chennai", "dc7d7f82": "Chennai", "b8e95741": "Perambalur", "102c8984": "Thiruvananthapuram", "1bd8ba69": "Kulithalai", "df945522": "Chennai", "3c1c6f2f": "Rainbow Nagar", "f172a6ee": "Vanur", "36ae68c6": "Puducherry", "9aaacee6": "Vikravandi", "1f2d7c24": "Thiruninravur", "255aa032": "Krishnagiri", "ede50aa8": "Thiruvallur", "d75c8410": "Tiruchirappalli", "1e001f9f": "Villupuram", "658305c": "Chennai", "13669224": "Chennai", "6b3e5de0": "Chennai", "22fa7949": "Palakkad", "a6dc8061": "Wayanad", "dee7da67": "Salem", "686475f1": "Batlagundu", "eca5e885": "Dindigul", "d9ca793a": "Dindigul", "5fbadaa1": "Mayiladuthurai", "6c37a0c": "Nagapattinam", "761fb594": "Madurai", "856052cf": "Madurai", "1ab60c88": "Madurai", "c8c0124c": "Madurai", "2842fa11": "Ahmedabad", "6f976ef": "Vadodara", "843f544a": "Vadodara", "b5a2b087": "Vadodara", "f63a6f1c": "Vadodara", "44eae52": "Vadodara", "bd8581fb": "Vadodara", "1a850eda": "Vadodara", "4a01c26f": "Vadodara", "5fb7cd9c": "Vadodara", "8a6b0685": "Vadodara", "dc900026": "Vadodara", "db347090": "Vadodara", "3c2637c0": "Vadodara", "dc3e17f9": "Vadodara", "f37016b8": "Vadodara", "858fa052": "Vadodara", "7e82fb95": "Vadodara", "a41fd60f": "Vadodara", "8f74e54": "Vadodara", "aa3eb79": "Vadodara", "2da052d7": "Vadodara", "1f2bb6c": "Vadodara", "1a5dacad": "Zuarinagar", "3de1da15": "Nagoa Verna", "103596f": "Vadodara", "3aa356d": "Vadodara", "93a5b2e1": "Vadodara", "57ee7a15": "Chikhli", "364ccfa": "Ahmedabad", "9f99d7ca": "Ahmedabad", "be0cfd9b": "Ahmedabad", "8c7cdb8b": "Ahmedabad", "e87c77d9": "Ahmedabad", "ad7185e0": "Ahmedabad", "99b02086": "Ahmedabad", "1b424296": "Chondha Village", "7dd83ec0": "Savli", "150d940b": "Vadodara", "9a690c16": "Shirole", "c073d179": "Babare Village", "4d21bc95": "Mumbai", "57c03e79": "Mumbai", "e4afdedf": "Mumbai", "f832ec09": "Mumbai", "cd94dbc3": "Mumbai", "a4baf8c8": "Mumbai", "e7fef723": "Mumbai", "480dca15": "Mumbai", "e0466a37": "Mumbai", "47bbc1f8": "Dahanu", "7a133a3a": "Navi Mumbai", "3b5131d3": "Navi Mumbai", "95d887db": "Thane", "a32e8017": "Mumbai", "65d7349f": "Mumbai", "6f694676": "Mumbai", "aa9435ca": "Mumbai", "7d9c69": "Mumbai", "73d34be5": "Mumbai", "7e4cdac0": "Mumbai", "db6bd991": "Mumbai", "54e5f7e": "Mohgaon", "e94f3f8d": "Mohgaon", "8fd94a7b": "Sheopur", "5b52f37f": "Jhabua", "b94245d2": "Barkhedabuzurg", "1a2da32d": "Ratlam", "9a2f6204": "Dhanpuri", "9bc94e81": "Jaipur", "1311f747": "Jaipur", "888f8420": "Jaipur", "cdc9519a": "Jaipur", "185d3d29": "Jhadol", "a0f3405": "Kotra", "ecb8b667": "Jhadol", "e7737e95": "Jhadol", "b7dbce96": "Dungarpur", "6160e3bc": "Jhadol", "bffbdf4e": "Udaipur", "2e0f6710": "Ajmer", "bc01abe0": "Chachiyawas", "f9af368b": "Alwar", "ead38970": "Alwar", "928801e0": "Alwar", "cb82eb84": "Alwar", "b7a3e95e": "Jaipur", "89c72dc4": "Ajmer", "1d2d3853": "Parner", "dcfcb942": "Barshi", "852f33bf": "Pune", "e84b7b2c": "Pune", "e6405a89": "Pune", "29e5b1c": "Pune", "5f19545": "Pune", "3442c039": "Pune", "cbb84e08": "Pune", "b929b3a0": "Ahilyanagar", "1e15f651": "Pune", "83eb5f21": "Pune", "b5b30908": "Pune", "373ddea4": "Pune", "ab0ebe21": "Pune", "822c4208": "Pune", "813e50d4": "Pune", "226c540a": "Pune", "cc9ee708": "Pune", "c0892e6d": "Ahilyanagar", "f6a33bc2": "Warora", "8886ddd7": "Warora", "779922e": "Warora", "140c9d47": "Warora", "3b02da83": "Warora", "af12b571": "Solapur", "550eaab4": "Parner", "2f91869": "Ahilyanagar", "696991dd": "Gadchiroli", "7edf7c50": "Pune", "e5755cfe": "Pune", "378618d1": "Shirur", "125de9c1": "Shirur", "f293d3e5": "Ahilyanagar", "3a443432": "Theni", "faf9e031": "Mumbai", "af6b1bcc": "Mumbai"};
+let refresh55, map55
+function city55(name,state){
+ let h=2166136261
+ for(const a of (name+'|'+state).toLowerCase().replace(/[^a-z0-9|]/g,''))h=Math.imul(h^a.charCodeAt(0),16777619)
+ return cityIndex55[(h>>>0).toString(16)]||''
 }
-function visitForm(i, id, vid) {
+function pending56(t){return t.by!=='Imported'&&!t.note?.trim()&&!t.photo&&!t.outcome?.trim()}
+function chooseVisit(previous={}){
+ let state=previous.state||'', city=previous.city||'', browse=!!previous.browse
+ const rows=[]
+ for(const {i,o} of partners()){
+  const centres=db[i].centres.filter(c=>norm(c.ngo)===norm(o.ngo))
+  for(const c of centres.length?centres:[null]){
+   const states=unique(links54(c,o).map(a=>a.state||o.state))
+   for(const s of states.length?states:[''])rows.push({i,o,c,state:s,centre:c?.name||'',mine:links54(c,o).some(a=>a.pm===viewer)})
+  }
+ }
+ rows.sort((a,b)=>b.mine-a.mine||a.o.ngo.localeCompare(b.o.ngo)||a.centre.localeCompare(b.centre))
+ pop('Field visit',`<section class="visit55"><div class="pair56"><select id="owner56" aria-label="Portfolio or report author"></select></div>
+ <div id="coverage57"></div><div id="tabs56"></div><small id="scope56"></small>
+ <input disabled type="search" id="visitFind" placeholder="City, NGO or centre" aria-label="Search by city, NGO or centre" autocomplete="off">
+ <div id="filters55"></div><div id="places55"></div><div id="when56" hidden><label>Visited on<input required type="date" id="date56"></label><select id="visitor56" aria-label="Visited by"></select></div><div id="results55"></div><div id="bar56" hidden><button type="button">Clear</button><button class="rose" type="button"></button></div></section>`)
+ modal.classList.add('field46')
+ const q=$('visitFind'),filters=$('filters55'),places=$('places55'),results=$('results55')
+ q.disabled=false;q.value=previous.q||''
+ const aliases=s=>norm(s).replace(/bangalore/g,'bengaluru').replace(/mysuru/g,'mysore').replace(/pondicherry/g,'puducherry').replace(/bombay/g,'mumbai').replace(/trichy/g,'tiruchirappalli').replace(/[^a-z0-9\u0080-\uffff]/g,'')
+ const today=istToday(),chosen=new Map(),owner=$('owner56'),tabs=$('tabs56'),bar=$('bar56'),date=$('date56'),visitor=$('visitor56')
+ const pms=journalScope().flatMap(i=>teams[i])
+ owner.innerHTML='<option value="">Whole team</option>'+options(pms,previous.pm??(admin?'':viewer))
+ visitor.innerHTML=options(admin?['Combined',...pms]:[viewer],previous.by||viewer)
+ visitor.hidden=!admin
+ date.max=date.value=today
+ date.value=previous.date||today
+ let mode=previous.mode||'mark'
+ const reports=partners().flatMap(({i,o})=>visitList(o).filter(pending56).map(t=>({i,o,t,centre:t.centre,state:visitState(i,o,t)}))).sort((a,b)=>b.t.date.localeCompare(a.t.date))
+ for(const x of reports)x.c=db[x.i].centres.find(c=>norm(c.ngo)===norm(x.o.ngo)&&norm(c.name)===norm(x.centre))
+ function back(){return {city,state,browse,q:q.value,pm:owner.value,mode,by:visitor.value,date:date.value}}
+ function discard(){return !chosen.size||confirm('Discard unmarked selections?')}
+ modal.querySelector('[aria-label=Close]').onclick=()=>{if(discard())modal.close()}
+ const cancel=e=>{if(q.isConnected&&!discard())e.preventDefault()}
+ modal.addEventListener('cancel',cancel)
+ modal.addEventListener('close',()=>modal.removeEventListener('cancel',cancel),{once:true})
+ function update(){
+  bar.hidden=!chosen.size
+  bar.querySelector('button:last-child').textContent='Mark '+chosen.size+' visited'
+  modal.dataset.changed=chosen.size?'1':''
+ }
+ bar.firstElementChild.onclick=()=>{chosen.clear();show()}
+ bar.lastElementChild.onclick=()=>{
+  if(!chosen.size)return
+  let added=0
+  for(const [x,d] of chosen){
+   if(x.history.some(t=>t.date===d&&t.by===visitor.value))continue
+   ;(x.o.visits??=[]).unshift({id:uid(),centre:x.centre,centreId:x.c?.id||'',date:d,state:x.state,by:visitor.value,note:'',status:'None',acted:'',closedBy:'',outcome:''})
+   added++
+  }
+  chosen.clear()
+  render()
+  chooseVisit({...back(),mode:'mark',browse:false,q:'',city:'',state:'',pm:owner.value&&owner.value!==visitor.value?'':owner.value})
+  const confirmation=$('scope56')
+  confirmation.textContent='Saving visits…'
+  pending.then(()=>{if(confirmation.isConnected&&!$('places55').hidden)confirmation.textContent=failure?'Save failed. Check your connection.':added+' marked · Open Reports due to write later.'})
+ }
+ visitor.onchange=()=>{if(!discard()){visitor.value=visitor.dataset.last;return}chosen.clear();visitor.dataset.last=visitor.value;show()}
+ visitor.dataset.last=visitor.value
+ date.onchange=()=>{if(!date.value||date.value>today)date.value=today;show()}
+ owner.onchange=()=>{state=city=q.value='';browse=false;draw()}
+ function show(){
+  update()
+  const terms=q.value.trim().split(/\s+/).map(aliases).filter(Boolean)
+  const matches=x=>(!state||state===x.state)&&(!city||x.city===city)&&terms.every(t=>x.search.includes(t))
+  const all=rows.filter(x=>matches(x)&&(!owner.value||links54(x.c,x.o).some(a=>a.pm===owner.value)))
+  for(const x of rows){
+   x.history=visitList(x.o).filter(t=>(t.centreId?t.centreId===x.c?.id:norm(t.centre||'')===norm(x.centre))&&(!t.state||!x.state||norm(t.state)===norm(x.state)))
+   x.latest=x.history[0]
+  }
+  const visited=all.filter(x=>x.latest).sort((a,b)=>b.latest.date.localeCompare(a.latest.date))
+  const pending=reports.filter(x=>matches(x)&&(!owner.value||x.t.by===owner.value))
+  const lists={mark:all,visited,left:all.filter(x=>!x.latest),reports:pending}
+  $('coverage57').innerHTML=all.length?`<span>${visited.length} of ${all.length} places visited</span><progress aria-label="Team coverage" value="${visited.length}" max="${all.length}"></progress>`:''
+  tabs.innerHTML=['Mark visits','Visited','To visit','Reports due'].map((label,j)=>{
+   const k=Object.keys(lists)[j]
+   return '<button type="button" aria-pressed="'+(mode===k)+'">'+(j?'<strong>'+lists[k].length+'</strong>':'<strong>✓</strong>')+label+'</button>'
+  }).join('')
+  Array.from(tabs.children).forEach((b,j)=>b.onclick=()=>{mode=Object.keys(lists)[j];browse=false;show();tabs.children[j].focus({preventScroll:true})})
+  const home=mode==='mark'&&!state&&!city&&!browse&&!q.value.trim()
+  places.hidden=!home
+  $('when56').hidden=home||mode==='reports'||mode==='visited'
+  $('scope56').textContent=mode==='reports'?'Unfinished reports by visitor':mode==='mark'?(home?'Pick a place to mark visits or write a report.':'Set a date, then tap places. Change dates to keep adding.'):mode==='visited'?'Last visit by anyone on the team':'No visit recorded yet'
+  results.replaceChildren()
+  if(home)return
+  const found=lists[mode]
+  const mark=mode==='mark'||mode==='left'
+  results.innerHTML=`<div class="head55"><strong role="status">${found.length} ${found.length===1?'match':'matches'}</strong><button type="button">All places</button></div>`+
+   (found.map(x=>{
+    const t=x.t||x.latest, last=x.t||x.history[0],d=chosen.get(x)
+    const exists=mark&&x.history.find(a=>a.date===date.value&&a.by===visitor.value)
+    const details=[x.centre&&x.centre!==x.o.ngo?x.o.ngo:'',x.city||x.state,last&&visitLabel(last.date)+' · '+last.by].filter(Boolean)
+    return `<div class="place56"><button type="button" class="row55" ${mark?'aria-pressed="'+!!d+'"':''} ${exists&&!d?'disabled':''}><span>${esc(x.centre||x.o.ngo)}<small>${esc(details.join(' · '))}</small></span><b>${mark?(d?'✓ '+esc(visitLabel(d)):exists?'Marked':'○'):'›'}</b></button>${mark?'<button class="write56" type="button">'+(exists&&!pending56(exists)?'View':'Report')+'</button>':''}</div>`
+   }).join('')||'<p class="soft">'+(mode==='reports'&&!state&&!city&&!q.value?'No reports due.':'No matches for these filters.')+'</p>')
+  results.querySelector('button').onclick=()=>{city=state=q.value='';browse=false;draw()}
+  results.querySelectorAll('.place56').forEach((el,j)=>{
+   const x=found[j]
+   function openReport(){
+    if(!discard())return
+    const d=chosen.get(x)||date.value||today
+    const t=x.t||(mark?x.history.find(a=>a.date===d&&a.by===visitor.value):x.latest)
+    visitForm(x.i,x.o.id,t?.id,{centre:x.centre,state:x.state,by:visitor.value,date:d,back:back()})
+   }
+   el.firstElementChild.onclick=mark?()=>{
+    if(!date.value||date.value>today){date.reportValidity();return}
+    if(chosen.has(x))chosen.delete(x);else chosen.set(x,date.value)
+    const b=el.firstElementChild
+    b.setAttribute('aria-pressed',String(chosen.has(x)))
+    b.lastElementChild.textContent=chosen.has(x)?'✓ '+visitLabel(date.value):'○'
+    update()
+   }:openReport
+   if(mark)el.lastElementChild.onclick=openReport
+  })
+ }
+ function draw(){
+  if(!q.isConnected)return
+  const portfolio=rows.filter(x=>!owner.value||links54(x.c,x.o).some(a=>a.pm===owner.value))
+  const states=unique(portfolio.map(x=>x.state))
+  for(const x of [...rows,...reports]){
+   x.city=x.c?.city||city55(x.centre,x.state)
+   x.search=aliases([x.centre,x.o.ngo,x.state,x.city,...links54(x.c,x.o).map(a=>a.pm)].join(' '))
+  }
+  const towns=unique(portfolio.filter(x=>!state||state===x.state).map(x=>x.city))
+  if(city&&!towns.includes(city))city=''
+  filters.innerHTML=`<select aria-label="State"><option value="">All states</option>${options(states,state)}</select><select aria-label="City"><option value="">All cities</option>${options(towns,city)}</select>`
+  const [s,c]=filters.children
+  s.onchange=()=>{state=s.value;city='';browse=true;draw()}
+  c.onchange=()=>{city=c.value;browse=true;show()}
+  const count=name=>portfolio.filter(x=>x.city===name).length
+  const top=towns.slice().sort((a,b)=>count(b)-count(a)).slice(0,4)
+  if(towns.includes('Chennai')&&!top.includes('Chennai'))top[3]='Chennai'
+  places.innerHTML=portfolio.length?`<div class="pair55"><div id="atlas55"></div><div class="towns55">${top.map(name=>`<button type="button">${esc(name)} <small>${count(name)}</small></button>`).join('')}</div></div><button class="all55" type="button">Browse all centres →</button><small class="credit55">Tap a state or choose a city · MapSVG, CC BY 4.0</small>`:'<p>No places in this portfolio. Try Whole team.</p>'
+  places.querySelectorAll('.towns55 button').forEach((b,j)=>b.onclick=()=>{city=c.value=top[j];show();results.querySelector('.row55')?.focus({preventScroll:true})})
+  const all=places.querySelector('.all55')
+  if(all)all.onclick=()=>{browse=true;show()}
+  const host=$('atlas55')
+  if(host){
+   map55??=fetch('./india.svg').then(r=>r.text()).then(xml=>new DOMParser().parseFromString(xml,'image/svg+xml').querySelector('svg')).catch(()=>null)
+   map55.then(svg=>{
+    if(!svg||!host.isConnected)return
+    const map=document.importNode(svg,true)
+    map.querySelectorAll('circle').forEach(el=>el.remove())
+    map.setAttribute('aria-hidden','true')
+    for(const path of map.querySelectorAll('path')){
+     const match=states.find(a=>aliases(a)===aliases(path.querySelector('title')?.textContent||''))
+     path.style.fill=match?'#db364f':'#dedfe3'
+     if(match){path.style.cursor='pointer';path.onclick=()=>{state=match;city='';draw()}}
+    }
+    host.append(map)
+   })
+  }
+  show()
+ }
+ q.oninput=show
+ draw()
+ if(!refresh55)refresh55=fetch('/api/locations').then(r=>r.ok?r.json():{}).then(index=>{for(const [key,value] of Object.entries(index))if(/^[\da-f]{1,8}$/.test(key)&&typeof value==='string')cityIndex55[key]=value}).catch(()=>{})
+ refresh55.then(()=>{if(q.isConnected&&!places.hidden&&!q.value&&document.activeElement?.tagName!=='SELECT')draw()})
+}
+function visitForm(i, id, vid, selected) {
   remember52(i, id);
   const o = db[i].orgs.find((o) => o.id === id),
     t = o.visits?.find((a) => a.id === vid);
@@ -4374,20 +4485,20 @@ function visitForm(i, id, vid) {
   ]);
   const opts = ["No follow-up", "Follow up", "Acted on"],
     current = t?.status === "Acted" ? 2 : t?.status === "Open" ? 1 : 0;
-  const who = t?.by || viewer;
+  const who = t?.by || selected?.by || viewer;
   form(
     t ? "Edit visit" : "Field visit",
     '<h3 class="visitName">' +
       esc(o.ngo) +
       "</h3>" +
-      field("date", "Visit date", t?.date || istToday(), "date") +
+      field("date", "Visit date", t?.date || selected?.date || istToday(), "date") +
       (admin
         ? pick("by", "Visited by", unique(["Combined", ...teams[i], who]), who)
         : "") +
       (centres.length
-        ? pick("centre", "Centre (optional)", ["", ...centres], t?.centre)
+        ? pick("centre", "Centre (optional)", ["", ...centres], t?.centre ?? selected?.centre)
         : "") +
-      field("state", "State", visitState(i, o, t || {}), "text", false).replace(
+      field("state", "State", visitState(i, o, t || selected || {}), "text", false).replace(
         "<input ",
         '<input list="mapStates" ',
       ) +
@@ -4435,7 +4546,7 @@ function visitForm(i, id, vid) {
       if (pic.busy()) return false;
       if (z.date > istToday() || !z.date) return false;
       const first =
-        !t && lastVisit(o) < quarterStart() && z.date >= quarterStart();
+        !t && !lastVisit(o);
       const status = z.status,
         acted =
           status === "Acted"
@@ -4447,7 +4558,12 @@ function visitForm(i, id, vid) {
         $("edit").elements.outcome.focus();
         return false;
       }
+      if(o.visits?.some(a=>a!==t&&a.by===(z.by||who)&&a.date===z.date&&norm(a.centre||"")===norm(z.centre||"")&&(!a.state||!z.state||norm(a.state)===norm(z.state)))){
+        alert("Already marked for this date. Open the existing visit under Visited or Reports due.")
+        return false
+      }
       const next = {
+        centreId:db[i].centres.find(c=>c.name===z.centre&&norm(c.ngo)===norm(o.ngo))?.id||"",
         date: z.date,
         by: z.by || who,
         centre: z.centre || "",
@@ -4463,6 +4579,7 @@ function visitForm(i, id, vid) {
       if (t) Object.assign(t, next);
       else (o.visits ??= []).unshift({ id: uid(), ...next });
       routeWork(db[i], o, t || o.visits[0]);
+      if(selected?.back) setTimeout(()=>{if(!modal.open)chooseVisit(selected.back)},50)
       if (!t) queueMicrotask(() => visitFlash52(visitState(i, o, next)));
       requestAnimationFrame(() => reveal(document.querySelector(".passport")));
       const stats = fieldStats();
@@ -4472,7 +4589,7 @@ function visitForm(i, id, vid) {
             stats.count +
             " of " +
             stats.total +
-            " NGOs visited this quarter"
+            " NGOs visited"
           : "Follow-up recorded · " + o.ngo;
         notify(title);
         $("toast").classList.remove("inked");
@@ -4492,6 +4609,14 @@ function visitForm(i, id, vid) {
     controls = f.elements;
   modal.classList.add("field46");
   f.querySelector(".actions .voiceBtn")?.remove();
+  if(selected?.back){
+    const back=document.createElement('button')
+    back.type='button'
+    back.className='back55'
+    back.textContent='‹ Visits'
+    back.onclick=()=>{if(!modal.dataset.changed||confirm("Discard this draft and change place?"))chooseVisit(selected.back)}
+    f.prepend(back)
+  }
   controls.note.placeholder =
     "What stood out? Write freely or insert a transcript.";
   if (controls.centre)
@@ -4504,7 +4629,7 @@ function visitForm(i, id, vid) {
   const routes = routePreview(controls.note, t);
   controls.date.max = istToday();
   f.querySelector(".actions .rose").textContent = t
-    ? "Save changes"
+    ? "Save report"
     : "Save visit";
   const toggle = () => {
     $("visitOutcome").hidden = controls.status.value !== "Acted";
@@ -4547,7 +4672,7 @@ function journalRow(i, o, t) {
         "</strong><small>" +
         esc([visitLabel(t.date), t.by, t.centre].filter(Boolean).join(" · ")) +
         "</small>" +
-        (t.note ? '<span class="heard">' + esc(t.note) + "</span>" : "") +
+        (pending56(t)?'<span class="needs">Report due</span>':t.note ? '<span class="heard">' + esc(t.note) + "</span>" : "") +
         photo52(t) +
         (t.status === "Open"
           ? '<span class="needs">Follow up →</span>'
@@ -4578,15 +4703,14 @@ function visitHistory(i, id) {
 }
 function journal() {
   const all = partners(),
-    { count, total, open } = fieldStats(),
-    start = quarterStart();
+    { count, total, open } = fieldStats();
   const records = all
     .flatMap(({ i, o }) => visitList(o).map((t) => ({ i, o, t })))
     .sort((a, b) => b.t.date.localeCompare(a.t.date));
   const visited = all
-    .filter(({ o }) => lastVisit(o) >= start)
+    .filter(({ o }) => !!lastVisit(o))
     .sort((a, b) => lastVisit(b.o).localeCompare(lastVisit(a.o)));
-  const closed = records.filter(({ t }) => t.acted >= start).length;
+  const closed = records.filter(({ t }) => !!t.acted).length;
   pop(
     "Team visits",
     '<div class="journalHeader"><small>' +
@@ -4595,15 +4719,14 @@ function journal() {
           .map((i) => regions[i])
           .join(" & "),
       ) +
-      " · Since " +
-      visitLabel(start) +
+      " · All time" +
       "</small><h2>" +
       count +
       " of " +
       total +
       " NGOs visited</h2><p>" +
       closed +
-      ' follow-ups completed this quarter</p><div class="stampBook">' +
+      ' follow-ups completed</p><div class="stampBook">' +
       visited
         .map(({ o, i }, j) =>
           btn(
@@ -4617,7 +4740,7 @@ function journal() {
                   .toUpperCase(),
               ) +
               "</span><small>" +
-              esc(shortDay(lastVisit(o))) +
+              esc(visitLabel(lastVisit(o))) +
               "</small>",
             "visitHistory(" + i + ",'" + o.id + "')",
             "seal hue" + (j % 4),
@@ -4631,7 +4754,7 @@ function journal() {
           ),
         )
         .join("") +
-      '</div></div><div class="journalControls"><select id="visitView" aria-label="Filter visits"><option>All visits</option><option>Follow up</option><option>Acted on</option><option>Not visited this quarter</option></select>' +
+      '</div></div><div class="journalControls"><select id="visitView" aria-label="Filter visits"><option>All visits</option><option>Follow up</option><option>Acted on</option><option>No visit recorded</option></select>' +
       btn("Log visit", "chooseVisit()", "rose") +
       '</div><div id="journalRows"></div>',
   );
@@ -4640,7 +4763,7 @@ function journal() {
     $("journalRows").innerHTML =
       (idx === 3
         ? all
-            .filter(({ o }) => lastVisit(o) < start)
+            .filter(({ o }) => !lastVisit(o))
             .sort((a, b) => lastVisit(a.o).localeCompare(lastVisit(b.o)))
             .map(({ i, o }) =>
               btn(
@@ -5357,7 +5480,7 @@ function centre(id, parent) {
         .map((o) => '<option value="' + esc(o.ngo) + '"></option>')
         .join("") +
       "</datalist>" +
-      field("name", "Centre", c?.name) +
+      field("name", "Centre", c?.name) + field("city","City (optional)",c?.city||"","text",false) +
       '<div id="mappings54"></div><datalist id="vendorList54">' +
       options(vendorNames()) +
       '</datalist><button type="button" class="light" id="another54">Another assignment</button>' +
@@ -5375,6 +5498,7 @@ function centre(id, parent) {
       const previous = b.orgs.find((t) => norm(t.ngo) === norm(c.ngo || ""));
       c.ngo = o.ngo;
       c.name = o.name;
+      c.city = o.city;
       set54(
         c,
         readMappings().map((x) => ({ ...x, state: canonicalState(x.state) })),
