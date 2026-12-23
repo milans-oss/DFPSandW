@@ -1,4 +1,4 @@
-# DFP South and West 6.0
+# DFP South and West 6.1
 
 ## Install without resetting data
 
@@ -15,6 +15,9 @@ Pick a city, then tap the illustration to create a postcard. The city strip uses
 Mumbai, Chennai, Bengaluru, Hyderabad and Jaipur have custom drawings. Other locations use a shared landscape. Motion respects the device reduced-motion preference. Haptics depend on browser support.
 
 ## Visit log
+ 
+City has a labelled selector and a City missing option. Centre coverage counts each directory place once. Visits logged and reports due count individual records. With All cities selected, open Visits needing a centre to link a saved NGO visit to its actual centre. Choose Link centre and save the link. This keeps the visit ID, date and report. Leave the visit unlinked when the centre is unknown. No data is automatically reassigned.
+
  
 Choose a city to see its stamps. Swipe across or tap Show all. A dated stamp opens all recorded visits for that centre. An empty pin opens a shortcut to mark a visit. Each stamp displays the most recent visit, even if you add an earlier date later. Only the selected PM, state, city and search matches are shown.
 

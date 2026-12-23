@@ -4470,7 +4470,7 @@ function visits58(){
  const eligible=places.filter(portfolio)
  const towns=unique(eligible.filter(x=>!u.state||x.state===u.state).map(x=>x.city))
  if(!towns.includes(u.city))u.city=''
- const menu=select('pm','All PMs',pms)+select('state','All states',unique(eligible.map(x=>x.state)))+select('city','All cities',towns)
+ const menu='<label>PM'+select('pm','All PMs',pms)+'</label><label>State'+select('state','All states',unique(eligible.map(x=>x.state)))+'</label><label class="city62">City'+select('city','All cities',towns).replace('</select>','<option value="__missing" '+(u.missing61?'selected':'')+'>City missing</option></select>')+'</label>'
  $('page').innerHTML=`<section class="vis58"><header><h2>Visit log</h2><div><button id="map58">Map</button>${admin?'<button id="export58">Export CSV</button>':''}</div></header>
  <div class="filters58">${menu}</div><div id="stats58"></div><div id="progress58"></div><section id="book59" aria-label="City stamps" hidden></section>
  <div class="search58"><input type="search" id="find58" value="${esc(u.q)}" placeholder="Search NGO, centre or city" aria-label="Search NGO, centre or city"><button id="all58">All places</button></div>
@@ -4481,15 +4481,17 @@ function visits58(){
  if(admin)$('export58').onclick=exportVisits58
  for(const f of ['pm','city','state'])$('f58'+f).onchange=e=>{
   u.missing61=u.unknown61=false;u[f]=e.target.value
+  if(f==='city'&&u.city==='__missing'){u.city='';u.missing61=true}
   if(f==='pm')u.state=''
   if(f!=='city')u.city=''
   if(admin&&f==='pm')u.by=u.pm||'Combined'
+  if(u.tab==='unlinked')u.tab='history'
   u.q='';visits58()
  }
  const missing=$('missing61')
  missing.hidden=!u.missing61&&!u.unknown61
  missing.textContent=(u.missing61?'City missing':'State missing')+' ×'
- missing.onclick=()=>{u.missing61=u.unknown61=false;draw();missing.hidden=true}
+ missing.onclick=()=>{u.missing61=u.unknown61=false;visits58()}
  const day=$('date58')
  function footer(){
   $('save58').hidden=!u.picks.size
@@ -4504,31 +4506,39 @@ function visits58(){
   const all=places.filter(fits).sort((a,b)=>a.o.ngo.localeCompare(b.o.ngo)||a.centre.localeCompare(b.centre))
   const records=history.filter(fits).sort((a,b)=>b.t.date.localeCompare(a.t.date))
   const lists={visited:all.filter(x=>x.t).sort((a,b)=>b.t.date.localeCompare(a.t.date)),left:all.filter(x=>!x.t),due:records.filter(x=>pending56(x.t)),all,history:records}
+  lists.unlinked=records.filter(x=>!x.key)
+  if(u.tab==='unlinked'&&!lists.unlinked.length)u.tab='history'
   cityBook59(u,all,draw)
   export58=[...records,...lists.left]
   const mode=k=>{u.tab=k;draw()}
-  $('stats58').innerHTML=['Visited','To visit','Reports due'].map((name,j)=>{
-    const k=['visited','left','due'][j]
+  $('stats58').innerHTML=['Centres visited','Centres to visit'].map((name,j)=>{
+    const k=['visited','left'][j]
     return '<button data-mode="'+k+'" aria-pressed="'+(u.tab===k)+'"><strong>'+lists[k].length+'</strong>'+name+'</button>'
   }).join('')
-  $('stats58').querySelectorAll('button').forEach(b=>b.onclick=()=>mode(b.dataset.mode))
-  $('progress58').innerHTML='<progress aria-label="Coverage" max="'+(all.length||1)+'" value="'+lists.visited.length+'"></progress><button id="history58">'+records.length+' visits · History ›</button>'
-  $('history58').onclick=()=>mode('history')
+  const count=(n,word)=>n+' '+word+(n===1?'':'s')
+  const link=(k,label,id)=>'<button id="'+id+'" data-mode="'+k+'" aria-pressed="'+(u.tab===k)+'">'+esc(label)+' ›</button>'
+  $('progress58').innerHTML='<progress aria-label="Centre coverage" max="'+(all.length||1)+'" value="'+lists.visited.length+'"></progress><div class="log62">'+link('history',count(records.length,'visit')+' logged','history58')+link('due',count(lists.due.length,'report')+' due','due62')+'</div>'+
+    (lists.unlinked.length?link('unlinked',count(lists.unlinked.length,'visit')+(lists.unlinked.length===1?' needs':' need')+' a centre','link62'):'')
+  document.querySelectorAll('.vis58 [data-mode]').forEach(b=>b.onclick=()=>mode(b.dataset.mode))
   $('all58').onclick=()=>mode('all')
-  const report=['due','history'].includes(u.tab)
+  const report=['due','history','unlinked'].includes(u.tab)
   $('dateBox58').hidden=report
-  $('hint58').textContent=({left:'Tap centres to mark them visited.',visited:'Last visit shown. Tap to record another visit.',all:'All places · Select centres for the same date.',due:'Tap a visit to finish its report.',history:'Visit history · Tap to open a report.'})[u.tab]
+  $('hint58').textContent=({left:'Tap centres to mark them visited.',visited:'Last visit shown. Tap to record another visit.',all:'All places · Select centres for the same date.',unlinked:'These visits are saved. Choose the centre to count each one in coverage.',due:'These visits already happened. Tap a date to add the report.',history:'Visit history · Tap to open a report.'})[u.tab]
   visitRows58=lists[u.tab]
   $('rows58').innerHTML=visitRows58.map((x,j)=>{
    const t=x.t,duplicate=x.records?.some(a=>a.date===u.date&&a.by===u.by)
    const info=[x.centre&&x.o.ngo,x.city||x.state,x.pms.join(', ')].filter(Boolean).join(' · ')
-   const meta=t?'<small>'+esc(pretty58(t.date)+' · '+t.by+(pending56(t)?' · Report due':''))+'</small>':''
-   return `<div class="entry58"><button class="place58" aria-pressed="${u.picks.has(x.key)}" ${!report&&duplicate?'disabled':''}><b>${report?'›':duplicate||u.picks.has(x.key)?'✓':'○'}</b><span>${esc(x.centre||x.o.ngo)}<small>${esc(info)}</small>${meta}</span></button>${!report&&t?'<button class="open58">Report</button>':''}</div>`
+   const extra=report&&!x.key?' · Centre unconfirmed':!report&&x.records?.length>1?' · '+count(x.records.length,'visit'):''
+   const meta=t?'<small>'+esc(pretty58(t.date)+' · '+t.by+extra+(pending56(t)?' · Report due':''))+'</small>':''
+   return `<div class="entry58"><button class="place58" aria-pressed="${u.picks.has(x.key)}" ${!report&&duplicate?'disabled':''}><b>${report?'›':duplicate||u.picks.has(x.key)?'✓':'○'}</b><span>${esc(x.centre||x.o.ngo)}<small>${esc(info)}</small>${meta}</span></button>${!report&&t?'<button class="open58">Report</button>':report&&!x.key?'<button class="open58 attach62">Link centre</button>':''}</div>`
   }).join('')||'<p class="soft">No matching '+(u.tab==='due'?'reports due':u.tab==='left'?'places left to visit':'records')+'.</p>'
   $('rows58').querySelectorAll('.entry58').forEach((el,j)=>{
    const x=visitRows58[j]
    const open=()=>visitForm(x.i,x.o.id,x.t.id)
-   if(report)el.firstElementChild.onclick=open
+   if(report){
+    el.firstElementChild.onclick=open
+    if(!x.key)el.lastElementChild.onclick=()=>linkCentre62(x,places)
+   }
    else {
     if(x.t)el.lastElementChild.onclick=open
     el.firstElementChild.onclick=e=>{
@@ -8214,4 +8224,23 @@ async function livingMap(){
   svg.dataset.original=svg.getAttribute('viewBox')
   host.append(document.importNode(svg,true));paint()
  }catch{host.textContent='Select a state below.'}
+}
+
+function linkCentre62(x,places){
+ const choices=places.filter(y=>y.o===x.o&&y.c)
+ const t=x.t
+ pop('Link centre','<h3>'+esc(x.o.ngo)+'</h3><p>'+esc(pretty58(t.date)+' · '+t.by)+'</p>'+
+ (choices.length?'<label>Centre<select id="choose62"><option value="">Choose a centre</option>'+choices.map((y,i)=>'<option value="'+i+'">'+esc([y.centre,y.city,y.state].filter(Boolean).join(' · '))+'</option>').join('')+'</select></label><button disabled class="rose" id="save62">Save link</button>':'<p>Add a centre in NGOs first.</p>'))
+ if(!choices.length)return
+ const menu=$('choose62'),save=$('save62')
+ menu.onchange=()=>save.disabled=menu.value===''
+ save.onclick=()=>{
+  const y=choices[menu.value]
+  if(!y||failure||saving)return alert(failure||'Wait for saving to finish.')
+  if(y.records.some(z=>z.date===t.date&&z.by===t.by))return alert('This visitor already has a visit for that date at this centre. Review History first.')
+  Object.assign(t,{centre:y.centre,centreId:y.c.id,state:y.state||t.state||''})
+  modal.close()
+  render()
+  feedback58('Centre linked · '+pretty58(t.date))
+ }
 }
