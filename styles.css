@@ -4823,3 +4823,48 @@ summary {
  .vis58 #stats58 strong{font-size:27px}
  .vis58 .repeat63{font-size:13px;padding:4px}
 }
+
+.nav65,.row65,.calhead65,.paper65 footer{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.nav65{padding:4px;background:#f3f2f3;border-radius:16px;margin:0 0 14px}
+.nav65 button{flex:1;border-radius:13px;font-weight:600;color:#70676a}
+.nav65 button[aria-pressed=true]{background:white;color:#ad2142;box-shadow:0 2px 6px #43313217}
+#plans65 article{border-top:1px solid #eee7e8;padding:7px 0}
+.centre65{flex:1;min-width:0;text-align:left;padding:7px 3px;overflow-wrap:anywhere;white-space:normal}
+.centre65 small{display:block;color:#736970;margin-top:4px;font-size:13px}
+.pick65,.date65,.same65,#overview65,#undo65,.mark65,#polish65,#keep65{color:#12635c;font-weight:600;border-radius:12px;padding:6px 10px}
+.pick65 svg{width:20px;height:20px}
+.date65,#polish65,#keep65{background:#e2f5ee}
+.same65{border:1px dashed #74aca4}
+#plans65 .past65,#plans65 .mark65,#remove65{color:#ac2444}
+#plans65 .calhead65 button{max-width:58%;font-size:14px}
+.cal65{background:#fffbf5;border:1px solid #f3e4cd;padding:6px;border-radius:16px;margin:6px auto 10px;max-width:440px;touch-action:pan-y}
+.cal65 .calhead65 button{width:44px;font-size:25px!important}
+.days65{display:grid;grid-template-columns:repeat(7,1fr);text-align:center}
+.days65 span{font-size:12px;color:#816f60;padding:5px 0}
+.days65 button{padding:0;position:relative;border-radius:12px;font-variant-numeric:tabular-nums}
+.days65 button:disabled,.cal65 button:disabled{opacity:.34}
+.days65 .dot65:after{content:'';position:absolute;bottom:4px;left:calc(50% - 2px);background:currentColor;border-radius:50%;width:5px;height:5px}
+.days65 .today65{color:#aa2341;box-shadow:inset 0 0 0 1px #eaaeb8}
+.days65 [aria-pressed=true]{background:#b02544;color:white}
+.paper65{font-size:16px;line-height:1.55;overflow-wrap:anywhere}
+.paper65 header{border-radius:18px;background:linear-gradient(125deg,#e3f2ed,#fff5e0);color:#164d49;padding:18px;margin:12px 0 22px}
+.paper65 h2{font:600 26px/1.15 Georgia,serif;margin:8px 0}
+.paper65 h3,.paper65 header small{font:650 12px/1.4 system-ui;text-transform:uppercase;letter-spacing:1px;color:#34645d}
+.paper65 img{max-width:100%;border-radius:14px}
+.paper65 aside,.paper65 details{padding:14px;background:#fff6e6;border-radius:14px;margin:12px 0}
+.paper65 details{background:#f6f5f4;cursor:pointer}
+.paper65 p{white-space:pre-wrap;margin:0 0 13px;color:#352f31}
+.paper65 footer{padding-top:10px;border-top:1px solid #e7e3e2;margin-top:18px}
+.paper65 button{min-height:44px}
+.paper65 textarea{display:block;width:100%;font:16px/1.45 system-ui;margin:6px 0;padding:10px}
+@media(prefers-reduced-motion:no-preference){
+ .cal65,.paper65,.date65{animation:appear65 .18s ease-out}
+ @keyframes appear65{from{opacity:.4;transform:translateY(-5px)}}
+}
+#modal .paper65 header{display:block;height:auto;position:static;text-align:left}
+#modal .paper65 header h2{font-size:24px;line-height:1.15;letter-spacing:-.5px}
+#modal .paper65 header div{font-size:14px}
+#modal .paper65 footer{position:static;display:flex;gap:6px;flex-wrap:wrap}
+#modal .paper65 footer button{font-size:14px;font-weight:550}
+#plans65 .row65 .centre65 b{font-weight:600}
+#plans65 .centre65[aria-expanded=true]{color:#12635c}

@@ -1,10 +1,20 @@
-# DFP South and West 6.3
+# DFP South and West 6.4
 
 ## Install without resetting data
 
 1. In the existing Combined workspace, use Download all data and keep the ZIP private. Include private data if you need it. Keep any tab with an unsaved error open and copy out edits before refreshing it. The backup can only contain records already on the server.
 2. Upload the contents of this ZIP to the existing repository root. Include api and lib. Keep the same Vercel project, environment variables and Supabase database. Skip all old migration, import and setup steps. No SQL changes are needed.
 3. After deployment, reopen the production site on each device. Check one known visit in History and one vendor in Cost IDs. Search for a missing centre before re-entering any visits. The update cannot recover changes that never reached the database.
+
+## Planner
+
+In Visit log, select Planner and a city. Tap the centre name or calendar icon to open its month inline. Choose a date to save. Use the same-date shortcut on other rows. Tap a scheduled date to change it or remove it. Undo applies to the most recent change in this view. A centre and state pair has one shared plan. View calendar shows plans for the current filters. Tap a dotted date to see its stops. The arrows and swipe change months.
+
+Dates use India time. A plan never counts towards coverage. On or after the planned day, use Mark visited to review the date and confirm an actual visit. Recording a visit on the matching date clears that plan. If the actual date differs, reschedule first or remove the old plan. Check Saved online before leaving. The Coverage worksheet includes Planned date.
+
+## Visit reports
+
+Open a completed visit to read it. Edit report changes the source notes. Polish with Claude requests a separate draft using the saved notes. This uses the existing server key and shared budget. The server masks standard email and phone patterns before sending. Avoid confidential or identifying information in notes. No photos, contact fields, or other records are sent with this request. Up to 6,000 characters of notes are supported. Review and edit the draft before choosing Use draft. Original notes stay accessible. Editing the source text clears the previous rewrite. Excel includes both in Visit history. Without Claude the reading and editing views still work.
 
 ## City passports
 

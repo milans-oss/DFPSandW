@@ -4472,15 +4472,20 @@ function visits58(){
  if(!towns.includes(u.city))u.city=''
  const menu='<label>PM'+select('pm','All PMs',pms)+'</label><label>State'+select('state','All states',unique(eligible.map(x=>x.state)))+'</label><label class="city62">City'+select('city','All cities',towns).replace('</select>','<option value="__missing" '+(u.missing61?'selected':'')+'>City missing</option></select>')+'</label>'
  $('page').innerHTML=`<section class="vis58"><header><h2>Visit log</h2><div><button id="map58">Map</button><button id="export58">Excel / CSV</button></div></header>
- <div class="filters58">${menu}</div><div id="progress58"></div><div id="stats58"></div><section id="book59" aria-label="City stamps" hidden></section>
+ <nav class="nav65"><button id="logged65" aria-pressed="${!u.planning}">Visits</button><button id="plan65" aria-pressed="${!!u.planning}">Planner</button></nav><div class="filters58">${menu}</div><div id="progress58"></div><div id="stats58"></div><section id="book59" aria-label="City stamps" hidden></section>
  <div class="search58"><input type="search" id="find58" value="${esc(u.q)}" placeholder="Search NGO, centre or city" aria-label="Search NGO, centre or city"><button id="all58">All places</button></div>
  <button id="missing61" hidden></button><div id="dateBox58"><label>Visit date<input type="date" id="date58" required max="${today}" value="${esc(u.date)}"></label>
  ${admin?'<label>Visited by<select id="by58">'+options(['Combined',...journalScope().flatMap(i=>teams[i])],u.by)+'</select></label>':''}</div>
- <div class="hint58" id="hint58"></div><div id="rows58"></div><div id="save58" hidden><button id="clear58">Clear</button><button id="commit58" class="rose"></button></div></section>`
+ <section id="plans65" hidden></section><div class="hint58" id="hint58"></div><div id="rows58"></div><div id="save58" hidden><button id="clear58">Clear</button><button id="commit58" class="rose"></button></div></section>`
  $('map58').onclick=livingMap
+ $('logged65').onclick=()=>{u.planning=false;visits58()}
+ $('plan65').onclick=()=>{
+  if(u.picks.size&&!confirm('Clear selected visits and open Planner?'))return
+  u.picks.clear();u.planning=true;u.open65='';u.monthly=false;visits58()
+ }
  $('export58').onclick=exportVisits58
  for(const f of ['pm','city','state'])$('f58'+f).onchange=e=>{
-  u.missing61=u.unknown61=false;u[f]=e.target.value
+  u.open65=u.day65=u.last65='';u.undo65=null;u.missing61=u.unknown61=false;u[f]=e.target.value
   if(f==='city'&&u.city==='__missing'){u.city='';u.missing61=true}
   if(f==='pm')u.state=''
   if(f!=='city')u.city=''
@@ -4513,6 +4518,12 @@ function visits58(){
   }
   for(const a of [lists.due,lists.complete])a.sort((x,y)=>y.t.date.localeCompare(x.t.date))
   const covered=all.length-lists.left.length
+  coverage64=all;export58=[...records,...lists.left]
+  if(u.planning){
+   for(const id of ['progress58','stats58','book59','dateBox58','hint58','rows58','save58','all58'])$(id).hidden=true
+   $('plans65').hidden=false
+   planner65(u,all,draw);return
+  }
   cityBook59(u,all,draw)
   coverage64=all
   export58=[...records,...lists.left]
@@ -4572,8 +4583,9 @@ function visits58(){
   pop('Confirm visits','<h3>'+esc(pretty58(d)+' · '+by)+'</h3><div class="review58">'+batch.map(x=>'<p>'+esc(x.centre||x.o.ngo)+'<small>'+esc([x.centre&&x.o.ngo,x.city||x.state].filter(Boolean).join(' · '))+'</small></p>').join('')+'</div><button id="confirm58" class="rose">Save '+batch.length+(batch.length===1?' visit':' visits')+'</button>')
   $('confirm58').onclick=()=>{
    if(failure)return alert(failure)
+   for(const x of batch)if(datePlan65(x)===d)putPlan65(x,'')
    for(const x of batch)(x.o.visits??=[]).unshift({id:uid(),centre:x.centre,centreId:x.c?.id||'',date:d,state:x.state,by,note:'',status:'None',acted:'',closedBy:'',outcome:''})
-   u.picks.clear();u.tab='due';u.q='';u.full59=false
+   u.undo65=null;u.picks.clear();u.tab='due';u.q='';u.full59=false
    modal.close();render()
    const panel=$('book59')
    pending.then(()=>{
@@ -4595,12 +4607,12 @@ function visits58(){
 function exportVisits58(){
  const base=x=>[regions[x.i],x.pms.join(', '),x.state,x.city,x.o.ngo,x.centre]
  const keys=['Region','PM','State','City','NGO','Centre']
- const fields=['Visit date','Visitor','Report','Notes','Follow-up','Outcome','Action date','Visit ID']
- const details=x=>[x.t?.date,x.t?.by,x.t?(pending56(x.t)?'Pending':'Completed'):'',x.t?.note,x.t?.status,x.t?.outcome,x.t?.acted,x.t?.id]
+ const fields=['Visit date','Visitor','Report','Notes','Follow-up','Outcome','Action date','Visit ID','Edited report']
+ const details=x=>[x.t?.date,x.t?.by,x.t?(pending56(x.t)?'Pending':'Completed'):'',x.t?.note,x.t?.status,x.t?.outcome,x.t?.acted,x.t?.id,x.t?.polished65]
  const history=[keys.concat(fields),...export58.filter(x=>x.t).map(x=>base(x).concat(details(x)))]
- const coverage=[keys.concat(['Status','Last visit','Visits','Reports pending']),...coverage64.map(x=>{
+ const coverage=[keys.concat(['Status','Last visit','Visits','Reports pending','Planned date']),...coverage64.map(x=>{
   const n=x.records.filter(pending56).length
-  return base(x).concat([!x.t?'Yet to visit':n?'Report pending':'Report completed',x.t?.date,x.records.length,n])
+  return base(x).concat([!x.t?'Yet to visit':n?'Report pending':'Report completed',x.t?.date,x.records.length,n,datePlan65(x)])
  })]
  pop('Export visits','<form id="visPass"><p>Current filters · '+(coverage.length-1)+' places · '+(history.length-1)+' visits</p>'+pick('format','Format',['Excel (.xlsx)','CSV'],'Excel (.xlsx)')+field('pass','Combined password','','password')+'<button class="rose">Download</button></form>')
  $('visPass').onsubmit=async e=>{
@@ -4636,12 +4648,12 @@ function workbook64(tables){
  }
  tables.forEach((rows,i)=>{
   const ref=(j,r)=>String.fromCharCode(65+j)+(r+1)
-  const widths=[14,21,23,23,42,42,...(i?[19,18,18,64,20,52,19,40]:[26,19,13,23])]
+  const widths=[14,21,23,23,42,42,...(i?[19,18,18,64,20,52,19,40,64]:[26,19,13,23,19])]
   const cols=widths.map((w,j)=>'<col min="'+(j+1)+'" max="'+(j+1)+'" width="'+w+'" customWidth="1"/>').join('')
   const body=rows.map((row,r)=>'<row r="'+(r+1)+'" '+(r?'':'ht="24" customHeight="1"')+'>'+row.map((v,j)=>{
    const cell='<c r="'+ref(j,r)+'"'
    if(v==null||v==='')return ''
-   if(r&&['Visit date','Last visit','Action date'].includes(rows[0][j])&&iso58(v))return cell+' s="2"><v>'+(Date.parse(v)/86400000+25569)+'</v></c>'
+   if(r&&['Visit date','Last visit','Action date','Planned date'].includes(rows[0][j])&&(iso58(v)||(rows[0][j]==='Planned date'&&Number.isFinite(Date.parse(v)))))return cell+' s="2"><v>'+(Date.parse(v)/86400000+25569)+'</v></c>'
    if(typeof v==='number')return cell+'><v>'+v+'</v></c>'
    if(String(v).length>32767)throw Error('A note exceeds the Excel cell limit. Select CSV to keep its full text.')
    return cell+' s="'+(r?0:1)+'" t="inlineStr"><is><t xml:space="preserve">'+xml(v)+'</t></is></c>'
@@ -4656,10 +4668,11 @@ function feedback58(msg){
  el.textContent='Saving…'
  pending.then(()=>{if(el.isConnected&&!failure)el.textContent=msg})
 }
-function visitForm(i, id, vid, selected) {
+function visitForm(i, id, vid, selected, edit65=false) {
   remember52(i, id);
   const o = db[i].orgs.find((o) => o.id === id),
     t = o.visits?.find((a) => a.id === vid);
+  if(t&&!pending56(t)&&!edit65)return read65(i,o,t)
   const centres = unique([
     ...db[i].centres
       .filter((c) => norm(c.ngo) === norm(o.ngo))
@@ -4765,8 +4778,10 @@ function visitForm(i, id, vid, selected) {
         acted,
         closedBy: acted ? t?.closedBy || viewer : "",
       };
+      if(t&&t.note!==next.note)delete t.polished65
       if (t) Object.assign(t, next);
       else (o.visits ??= []).unshift({ id: uid(), ...next });
+      for(const place of geo61().places)if(place.o===o&&place.centre===next.centre&&(!next.state||place.state===next.state)&&datePlan65(place)===next.date)putPlan65(place,'')
       routeWork(db[i], o, t || o.visits[0]);
       if(selected?.back) setTimeout(()=>{if(!modal.open)chooseVisit(selected.back)},50)
       if (!t) queueMicrotask(() => visitFlash52(visitState(i, o, next)));
@@ -8286,4 +8301,156 @@ async function livingMap(){
   svg.dataset.original=svg.getAttribute('viewBox')
   host.append(document.importNode(svg,true));paint()
  }catch{host.textContent='Select a state below.'}
+}
+
+// One upcoming plan per directory place. Dates stay in Indian calendar days.
+function datePlan65(x){
+ return (x.c||x.o).plans65?.find(p=>p.state===x.state)?.date||''
+}
+function putPlan65(x,date){
+ const row=x.c||x.o
+ const next=(row.plans65||[]).filter(p=>p.state!==x.state)
+ if(date)next.push({state:x.state,date})
+ if(next.length)row.plans65=next
+ else delete row.plans65
+}
+const label65=(d,long=false)=>new Date(d+'T12:00Z').toLocaleDateString('en-GB',long?{month:'long',year:'numeric'}:{day:'numeric',month:'short'})
+function planner65(u,all,draw){
+ const host=$('plans65'),now=istToday()
+ const name=x=>x.centre||x.o.ngo
+ const planned=all.filter(datePlan65).sort((a,b)=>datePlan65(a).localeCompare(datePlan65(b)))
+ const counts=new Map()
+ for(const x of planned){const d=datePlan65(x);counts.set(d,(counts.get(d)||0)+1)}
+ const quick=u.last65>=now?u.last65:''
+ const rows=u.monthly?planned.filter(x=>!u.day65||datePlan65(x)===u.day65):all
+ function cal(x){
+  const chosen=x?datePlan65(x):u.day65
+  const month=u.month65||now.slice(0,7)+'-01'
+  const start=addDays(month,-((new Date(month).getUTCDay()+6)%7))
+  let grid=''
+  for(let j=0;j<42;j++){
+   const d=addDays(start,j)
+   if(j>=28&&j%7===0&&d.slice(0,7)>month.slice(0,7))break
+   if(d.slice(0,7)!==month.slice(0,7)){grid+='<span></span>';continue}
+   const n=counts.get(d)
+   grid+='<button data-day="'+d+'" '+(x?d<now?'disabled':'':!n?'disabled':'')+' aria-label="'+prettyPlan65(d)+(n?', '+n+' planned':'')+'" aria-pressed="'+(d===chosen)+'" class="'+(d===now?'today65 ':'')+(n?'dot65':'')+'">'+Number(d.slice(-2))+'</button>'
+  }
+  return '<section class="cal65"><div class="calhead65"><button data-shift="-1" aria-label="Previous month" '+(x&&month<=now.slice(0,7)+'-01'?'disabled':'')+'>‹</button><b>'+label65(month,true)+'</b><button data-shift="1" aria-label="Next month">›</button></div><div class="days65">'+[...'MTWTFSS'].map(a=>'<span>'+a+'</span>').join('')+grid+'</div>'+
+  (x&&chosen?'<button id="remove65">Remove plan</button>':'')+'</section>'
+ }
+ const current=rows.find(x=>x.key===u.open65)
+ host.innerHTML='<div class="calhead65"><strong>'+planned.length+' planned</strong><button id="overview65">'+(u.monthly?'Centres':'View calendar')+'</button></div>'+
+ (u.monthly&&!current?cal(null)+'<button id="reset65">'+(u.day65?prettyPlan65(u.day65)+' · Show all':'All planned dates')+'</button>':'')+
+ '<div id="planList65">'+rows.map((x,j)=>{
+  const d=datePlan65(x)
+  const info=[x.centre&&x.o.ngo,x.city||x.state,x.t?'Visited '+label65(x.t.date):''].filter(Boolean).join(' · ')
+  const alt=d&&d.slice(0,4)!==now.slice(0,4)?prettyPlan65(d):d?label65(d):''
+  return '<article data-index="'+j+'"><div class="row65"><button class="centre65" aria-expanded="'+(x===current)+'"><b>'+esc(name(x))+'</b><small>'+esc(info)+'</small></button>'+
+   (d?'<button class="date65 '+(d<now?'past65':'')+'">'+alt+'</button>':quick?'<button class="same65" aria-label="Plan '+esc(name(x))+' on '+prettyPlan65(quick)+'">'+label65(quick)+'</button>':'')+
+   (!d?'<button class="pick65" aria-label="Choose date for '+esc(name(x))+'">'+icon('<path d="M4 5h16v16H4zM4 10h16M8 3v4M16 3v4"/>')+'</button>':'')+'</div>'+
+   (d&&d<=now?'<button class="mark65">Mark visited ›</button>':'')+(x===current?cal(x):'')+'</article>'
+ }).join('')+'</div>'+(!rows.length?'<p class="soft">'+(u.monthly?'No visits planned here.':'No matching centres.')+'</p>':'')
+ function set(x,d){
+  if(failure){statusLine();return}
+  if(d&&d<istToday())return alert('Choose today or a later date.')
+  if(d&&x.records.some(t=>t.date===d))return alert('This visit has already been recorded.')
+  const previous=datePlan65(x)
+  if(d!==previous){
+   putPlan65(x,d)
+   u.undo65={key:x.key,previous,d}
+   if(d)u.last65=d
+   save()
+  }
+  u.open65='';u.day65=''
+  if(d)u.month65=d.slice(0,7)+'-01'
+  draw()
+ }
+ const undo=u.undo65, prior=undo&&all.find(x=>x.key===undo.key&&datePlan65(x)===undo.d)
+ if(prior){
+  const undoEl=document.createElement('button')
+  undoEl.id='undo65'
+  undoEl.textContent=(undo.d?'Planned '+prettyPlan65(undo.d):'Plan removed')+' · Undo'
+  undoEl.title=name(prior)
+  undoEl.onclick=()=>{if(failure)return;putPlan65(prior,undo.previous);u.undo65=null;u.day65='';save();draw()}
+  host.querySelector('.calhead65').replaceChild(undoEl,host.querySelector('strong'))
+ }
+ $('overview65').onclick=()=>{
+  u.open65='';u.monthly=!u.monthly;u.day65=''
+  u.month65=(quick||datePlan65Safe()||now).slice(0,7)+'-01';draw()
+ }
+ function datePlan65Safe(){return planned.length?datePlan65(planned.find(x=>datePlan65(x)>=now)||planned[0]):''}
+ if($('reset65'))$('reset65').onclick=()=>{u.day65='';u.open65='';draw()}
+ host.querySelectorAll('article').forEach((article,j)=>{
+  const x=rows[j]
+  const toggle=()=>{
+   u.open65=x===current?'':x.key
+   const d=datePlan65(x)||quick||now
+   u.month65=(d<now?now:d).slice(0,7)+'-01'
+   draw()
+   const panel=host.querySelector('article .cal65')
+   if(panel&&panel.getBoundingClientRect().bottom>innerHeight-90)panel.scrollIntoView({block:'center',behavior:still()?'instant':'smooth'})
+  }
+  article.querySelectorAll('.centre65,.pick65,.date65').forEach(el=>el.onclick=toggle)
+  const same=article.querySelector('.same65'),mark=article.querySelector('.mark65')
+  if(same)same.onclick=()=>set(x,quick)
+  if(mark)mark.onclick=()=>{
+   if(x.records.some(t=>t.date===datePlan65(x)))return alert('Already recorded for this day. Remove the plan or reschedule.')
+   u.planning=false;u.undo65=null;u.tab='all';u.date=datePlan65(x);u.picks=new Set([x.key]);u.open65=''
+   visits58();$('commit58').click()
+  }
+ })
+ host.querySelectorAll('.cal65').forEach(panel=>{
+  const x=panel.closest('article')?current:null
+  const move=n=>{
+   const m=u.month65||now.slice(0,7)+'-01'
+   const next=addDays(m,n<0?-1:32).slice(0,7)+'-01'
+   if(x&&next<now.slice(0,7)+'-01')return
+   u.month65=next;if(!x){u.open65='';u.day65=''}draw()
+  }
+  let sx,sy
+  panel.ontouchstart=e=>{sx=e.touches[0].clientX;sy=e.touches[0].clientY}
+  panel.ontouchend=e=>{const dx=e.changedTouches[0].clientX-sx;if(Math.abs(dx)>65&&Math.abs(dx)>Math.abs(e.changedTouches[0].clientY-sy)*2)move(dx<0?1:-1)}
+  panel.querySelectorAll('[data-shift]').forEach(b=>b.onclick=()=>move(+b.dataset.shift))
+  panel.querySelectorAll('[data-day]').forEach(b=>b.onclick=()=>{
+   if(x)set(x,b.dataset.day)
+   else{u.day65=b.dataset.day;u.open65='';draw()}
+  })
+ })
+ if($('remove65'))$('remove65').onclick=()=>set(current,'')
+}
+function prettyPlan65(d){return label65(d)+' '+d.slice(0,4)}
+function read65(i,o,t){
+ const note=t.note||''
+ const text=s=>esc(s||'').split(/\n+/).filter(Boolean).map(v=>'<p>'+v+'</p>').join('')
+ pop('Visit report',`<article class="paper65"><header><small>${esc(pretty58(t.date))} · ${esc(t.by)}</small><h2>${esc(t.centre||o.ngo)}</h2><div>${esc([t.centre&&o.ngo,t.state].filter(Boolean).join(' · '))}</div></header>
+ ${t.photo?'<img alt="Field visit" src="'+esc(t.photo)+'">':''}
+ ${note?'<h3>Field notes</h3><div id="story65">'+text(t.polished65||note)+'</div>':''}
+ ${t.polished65?'<details><summary>Original notes</summary>'+text(note)+'</details>':''}
+ ${t.status==='Open'||t.outcome?'<aside><b>'+(t.status==='Open'?'Follow-up needed':'What changed')+'</b>'+text(t.outcome)+'</aside>':''}
+ <section id="draft65" role="status"></section>
+ <footer><button id="edit65">Edit report</button>${note.trim()?'<button id="polish65">✦ Polish with Claude</button>':''}</footer></article>`)
+ $('edit65').onclick=()=>visitForm(i,o.id,t.id,undefined,true)
+ const ai=$('polish65'),draft=$('draft65')
+ if(!ai)return
+ ai.onclick=async()=>{
+  ai.disabled=true;draft.textContent='Preparing a draft…'
+  try{
+   await pending
+   if(failure)throw Error('Save your changes first.')
+   const device=localStorage.getItem('dfp-device')||crypto.randomUUID()
+   localStorage.setItem('dfp-device',device)
+   const result=await api('ask',{report65:t.id,mode:'Quick',region:regions[i],question:'Polish report',device})
+   if(!draft.isConnected||!modal.open)return
+   draft.innerHTML='<label>Claude draft · Check the details<textarea rows="8" maxlength="12000"></textarea></label><button id="keep65">Use draft</button><button id="drop65">Discard</button>'
+   const field=draft.querySelector('textarea')
+   field.value=result.answer
+   $('drop65').onclick=()=>{draft.replaceChildren();ai.disabled=false}
+   $('keep65').onclick=()=>{
+    if(!field.value.trim()||failure)return
+    if(t.note!==note||!db[i].orgs.some(x=>x.visits?.includes(t)))return alert('Report changed. Reopen it to try again.')
+    t.polished65=field.value.trim();save();read65(i,o,t)
+   }
+   draft.scrollIntoView({block:'nearest'})
+  }catch(e){draft.textContent=e.message;ai.disabled=false}
+ }
 }
