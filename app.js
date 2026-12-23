@@ -721,7 +721,7 @@ function focusHome() {
     (!personal()
       ? '<div class="dailyBar">' +
         reminders58() +
-        btn("General notes", "quickLog()", "rose") +
+        btn(icon('<path d="M4 20l1-5L17 3l4 4L9 19zM14 6l4 4"/>')+"General notes", "quickLog()", "notes59") +
         "</div>"
       : "") +
     (admin && scopeAll && !personal()
@@ -4402,32 +4402,68 @@ function iso58(s){
  return /^\d{4}-\d\d-\d\d$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s&&s<=istToday()
 }
 const pretty58=d=>iso58(d)?new Date(d+'T12:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}):'Choose date'
+// One stamp per centre, computed from the same records as the coverage figures.
+function cityBook59(u,all,draw){
+ const box=$('book59')
+ box.hidden=!u.city||!all.length
+ if(box.hidden){box.replaceChildren();return}
+ const list=[...all].sort((a,b)=>(b.t?.date||'').localeCompare(a.t?.date||''))
+ const count=list.filter(x=>x.t).length
+ const name=x=>x.centre||x.o.ngo
+ const short=x=>name(x).replace(/^.+?\s+[-–]\s+/,'').replace(/\s+(centre|center)$/i,'')||name(x)
+ const ink=x=>{
+  const d=x.t?.date
+  const date=d?pretty58(d).split(' '):[]
+  return '<span class="seal59" aria-hidden="true">'+(d?
+    '<i>VISITED</i><b>'+esc(date.slice(0,2).join(' '))+'</b><i>'+esc(date[2])+'</i>':
+    icon('<path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0M15 10a3 3 0 1 0-6 0 3 3 0 0 0 6 0"/>'))+'</span>'
+ }
+ box.innerHTML='<button id="post61" aria-label="Create city postcard"><canvas width="600" height="260"></canvas><span>Postcard ↗</span></button><div class="top59"><strong>'+esc(u.city)+' <small>· '+count+' of '+list.length+' stamped</small></strong><button aria-expanded="'+!!u.full59+'" aria-controls="strip59">'+(u.full59?'One row':'Show all')+'</button></div>'+
+ '<div id="strip59" class="'+(u.full59?'grid59':'')+'">'+list.map(x=>{
+  const label=name(x)+' · '+(x.t?pretty58(x.t.date):'To visit')
+  return '<button class="'+(x.t?'ink59':'blank59')+'" aria-label="'+esc(label)+'" title="'+esc(label)+'">'+ink(x)+'<span>'+esc(short(x))+'</span></button>'
+ }).join('')+'</div>'
+ const pic=$('post61').querySelector('canvas')
+ const ctx=pic.getContext('2d')
+ const width=Math.max(880,Math.round(($('post61').clientWidth||330)*260/84))
+ pic.width=width
+ ctx.save();ctx.translate((width-600)/2,0);skyline61(ctx,u.city);ctx.restore()
+ pic.style.filter='saturate('+(0.52+0.48*count/list.length)+')'
+ $('post61').onclick=()=>postcard61(u,all)
+ const strip=$('strip59')
+ box.querySelector('.top59 button').onclick=e=>{
+  u.full59=!u.full59
+  strip.classList.toggle('grid59',u.full59)
+  e.currentTarget.textContent=u.full59?'One row':'Show all'
+  e.currentTarget.setAttribute('aria-expanded',String(u.full59))
+ }
+ strip.querySelectorAll('button').forEach((b,j)=>{
+  const x=list[j]
+  b.dataset.centre=x.key
+  b.onclick=()=>{
+   pop(name(x),'<div class="details59"><p>'+esc([x.centre&&x.o.ngo,x.city,x.pms.join(', ')].filter(Boolean).join(' · '))+'</p>'+
+    (x.records.map(t=>'<button class="report59">'+esc(pretty58(t.date)+' · '+t.by)+'<small>'+(pending56(t)?'Report due':'View report')+' ›</small></button>').join('')||'<p>No visits recorded yet.</p>')+
+    '<button class="rose" id="select59">'+(u.picks.has(x.key)?'Back to selection':x.t?'Log another visit':'Mark visit')+'</button></div>')
+   modal.querySelectorAll('.report59').forEach((el,k)=>el.onclick=()=>visitForm(x.i,x.o.id,x.records[k].id))
+   $('select59').onclick=()=>{
+    modal.close()
+    u.tab='all';u.full59=false
+    u.picks.add(x.key)
+    draw()
+    $('date58').focus({preventScroll:true})
+    $('dateBox58').scrollIntoView({block:'center'})
+   }
+  }
+ })
+}
+
 function visits58(){
  $('bar').innerHTML='';$('foot').innerHTML=''
  const today=istToday()
  const key=[viewer,...journalScope()].join('/')
  if(trip58?.key!==key)trip58={key,pm:admin?'':viewer,city:'',state:'',q:'',tab:'left',by:viewer,date:today,picks:new Set()}
  const u=trip58
- const places=[],history=[]
- for(const {i,o} of partners()){
-  const kids=db[i].centres.filter(c=>norm(c.ngo)===norm(o.ngo))
-  const group=[]
-  for(const c of kids.length?kids:[null]){
-   const links=links54(c,o),states=unique(links.map(a=>a.state||o.state))
-   for(const state of states.length?states:['']){
-    const centre=c?.name||'',pms=unique(links.filter(a=>(a.state||o.state||'')===state).map(a=>a.pm))
-    const x={i,o,c,centre,state,pms,city:c?.city||city55(centre,state),key:JSON.stringify([i,o.id,c?.id,state]),records:[]}
-    places.push(x);group.push(x)
-   }
-  }
-  for(const t of visitList(o)){
-   const candidates=group.filter(x=>(t.centreId?t.centreId===x.c?.id:norm(t.centre||'')===norm(x.centre))&&(!t.state||!x.state||norm(t.state)===norm(x.state)))
-   const x=candidates.length===1?candidates[0]:null
-   if(x)x.records.push(t)
-   history.push({...x,i,o,t,centre:x?.centre||t.centre||'',state:x?.state||t.state||'',city:x?.city||'',pms:x?.pms||unique(group.flatMap(y=>y.pms))})
-  }
- }
- for(const x of places)x.t=x.records[0]
+ const {places,history}=geo61()
  const pms=unique([...journalScope().flatMap(i=>teams[i]),...places.flatMap(x=>x.pms)])
  const select=(k,label,list)=>'<select aria-label="'+label+'" id="f58'+k+'"><option value="">'+label+'</option>'+options(list,u[k])+'</select>'
  const portfolio=x=>!u.pm||x.pms.includes(u.pm)
@@ -4436,33 +4472,39 @@ function visits58(){
  if(!towns.includes(u.city))u.city=''
  const menu=select('pm','All PMs',pms)+select('state','All states',unique(eligible.map(x=>x.state)))+select('city','All cities',towns)
  $('page').innerHTML=`<section class="vis58"><header><h2>Visit log</h2><div><button id="map58">Map</button>${admin?'<button id="export58">Export CSV</button>':''}</div></header>
- <div class="filters58">${menu}</div><div id="stats58"></div><div id="progress58"></div>
+ <div class="filters58">${menu}</div><div id="stats58"></div><div id="progress58"></div><section id="book59" aria-label="City stamps" hidden></section>
  <div class="search58"><input type="search" id="find58" value="${esc(u.q)}" placeholder="Search NGO, centre or city" aria-label="Search NGO, centre or city"><button id="all58">All places</button></div>
- <div id="dateBox58"><label>Visit date<input type="date" id="date58" required max="${today}" value="${esc(u.date)}"></label>
+ <button id="missing61" hidden></button><div id="dateBox58"><label>Visit date<input type="date" id="date58" required max="${today}" value="${esc(u.date)}"></label>
  ${admin?'<label>Visited by<select id="by58">'+options(['Combined',...journalScope().flatMap(i=>teams[i])],u.by)+'</select></label>':''}</div>
  <div class="hint58" id="hint58"></div><div id="rows58"></div><div id="save58" hidden><button id="clear58">Clear</button><button id="commit58" class="rose"></button></div></section>`
  $('map58').onclick=livingMap
  if(admin)$('export58').onclick=exportVisits58
  for(const f of ['pm','city','state'])$('f58'+f).onchange=e=>{
-  u[f]=e.target.value
+  u.missing61=u.unknown61=false;u[f]=e.target.value
   if(f==='pm')u.state=''
   if(f!=='city')u.city=''
   if(admin&&f==='pm')u.by=u.pm||'Combined'
   u.q='';visits58()
  }
+ const missing=$('missing61')
+ missing.hidden=!u.missing61&&!u.unknown61
+ missing.textContent=(u.missing61?'City missing':'State missing')+' ×'
+ missing.onclick=()=>{u.missing61=u.unknown61=false;draw();missing.hidden=true}
  const day=$('date58')
  function footer(){
   $('save58').hidden=!u.picks.size
-  $('commit58').disabled=!iso58(u.date)||!!failure
-  $('commit58').textContent='Mark '+u.picks.size+' visited · '+pretty58(u.date)
+  const duplicate=places.some(x=>u.picks.has(x.key)&&x.records.some(t=>t.date===u.date&&t.by===u.by))
+  $('commit58').disabled=!iso58(u.date)||!!failure||duplicate
+  $('commit58').textContent=duplicate?'Already visited · Change date':'Mark '+u.picks.size+' visited · '+pretty58(u.date)
  }
  function draw(){
   const normalize=s=>norm(s).replaceAll('bangalore','bengaluru').replaceAll('bombay','mumbai').replace(/[^a-z0-9\u0080-\uffff]/g,'')
   const words=u.q.split(/\s+/).map(normalize)
-  const fits=x=>portfolio(x)&&(!u.state||u.state===x.state)&&(!u.city||u.city===x.city)&&words.every(w=>normalize([x.o.ngo,x.centre,x.city,x.state].join(' ')).includes(w))
+  const fits=x=>(!u.missing61||!x.city)&&(!u.unknown61||!x.state)&&portfolio(x)&&(!u.state||u.state===x.state)&&(!u.city||u.city===x.city)&&words.every(w=>normalize([x.o.ngo,x.centre,x.city,x.state].join(' ')).includes(w))
   const all=places.filter(fits).sort((a,b)=>a.o.ngo.localeCompare(b.o.ngo)||a.centre.localeCompare(b.centre))
   const records=history.filter(fits).sort((a,b)=>b.t.date.localeCompare(a.t.date))
   const lists={visited:all.filter(x=>x.t).sort((a,b)=>b.t.date.localeCompare(a.t.date)),left:all.filter(x=>!x.t),due:records.filter(x=>pending56(x.t)),all,history:records}
+  cityBook59(u,all,draw)
   export58=[...records,...lists.left]
   const mode=k=>{u.tab=k;draw()}
   $('stats58').innerHTML=['Visited','To visit','Reports due'].map((name,j)=>{
@@ -4513,8 +4555,19 @@ function visits58(){
   $('confirm58').onclick=()=>{
    if(failure)return alert(failure)
    for(const x of batch)(x.o.visits??=[]).unshift({id:uid(),centre:x.centre,centreId:x.c?.id||'',date:d,state:x.state,by,note:'',status:'None',acted:'',closedBy:'',outcome:''})
-   u.picks.clear();u.tab='visited';u.q=''
+   u.picks.clear();u.tab='visited';u.q='';u.full59=false
    modal.close();render()
+   const panel=$('book59')
+   pending.then(()=>{
+    if(!panel?.isConnected||failure||still())return
+    const stamps=[...panel.querySelectorAll('.ink59')].filter(el=>batch.some(x=>x.key===el.dataset.centre))
+    if(stamps.length){
+     const strip=panel.querySelector('#strip59')
+     strip.scrollLeft+=stamps[0].getBoundingClientRect().left-strip.getBoundingClientRect().left-8
+     stamps.forEach(el=>el.classList.add('fresh59'))
+     navigator.vibrate?.(14)
+    }
+   })
    feedback58(batch.length+(batch.length===1?' visit':' visits')+' saved · '+pretty58(d))
   }
  }
@@ -6484,7 +6537,7 @@ function visitState(i, o, t) {
     (states.length === 1 ? states[0] : "")
   );
 }
-async function livingMap() {
+async function archive61() {
   const rows = partners()
     .flatMap(({ i, o }) =>
       visitList(o).map((t) => ({
@@ -7943,3 +7996,222 @@ async function visitFlash52(state) {
 mobile52();
 
 boot();
+
+function geo61(){
+ const places=[],history=[]
+ for(const {i,o} of partners()){
+  const kids=db[i].centres.filter(c=>norm(c.ngo)===norm(o.ngo))
+  const group=[]
+  for(const c of kids.length?kids:[null]){
+   const links=links54(c,o),states=unique(links.map(a=>a.state||o.state))
+   for(const state of states.length?states:['']){
+    const centre=c?.name||'',pms=unique(links.filter(a=>(a.state||o.state||'')===state).map(a=>a.pm))
+    const x={i,o,c,centre,state,pms,city:c?.city||city55(centre,state),key:JSON.stringify([i,o.id,c?.id,state]),records:[]}
+    places.push(x);group.push(x)
+   }
+  }
+  for(const t of visitList(o)){
+   const candidates=group.filter(x=>(t.centreId?t.centreId===x.c?.id:norm(t.centre||'')===norm(x.centre))&&(!t.state||!x.state||norm(t.state)===norm(x.state)))
+   const x=candidates.length===1?candidates[0]:null
+   if(x)x.records.push(t)
+   history.push({...x,i,o,t,centre:x?.centre||t.centre||'',state:x?.state||t.state||'',city:x?.city||'',pms:x?.pms||unique(group.flatMap(y=>y.pms))})
+  }
+ }
+ for(const x of places)x.t=x.records[0]
+ return {places,history}
+}
+// The passport and downloadable card use the same locally drawn scenery.
+function skyline61(c,city){
+ const key=norm(city), kind=({mumbai:1,bombay:1,chennai:2,bangalore:3,bengaluru:3,hyderabad:4,jaipur:5})[key]||0
+ const [sky,sun,wall,shade,ink]=[
+ ['#fad494','#ff8052','#ee9055','#aa493b','#155355'],
+ ['#ffc696','#ff6349','#ffc67f','#af543d','#153f4d'],
+ ['#aaddda','#ffac54','#fcf2ce','#cc4840','#17455a'],
+ ['#addbce','#fff1a0','#ffe2a4','#bd774e','#195451'],
+ ['#e6c4bc','#ff8253','#ffe2ac','#b35745','#413552'],
+ ['#ffe199','#ff9657','#ff9370','#ae3943','#682b41']
+ ][kind]
+ const rect=(x,y,w,h,f)=>{c.fillStyle=f;c.fillRect(x,y,w,h)}
+ const ball=(x,y,r,f)=>{c.fillStyle=f;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill()}
+ const arch=(x,y,r,h,f)=>{ball(x,y,r,f);rect(x-r,y,r*2,h,f)}
+ const line=(d,f)=>{c.fillStyle=f;c.fill(new Path2D(d))}
+ c.save()
+ const over=c.canvas.id==='print61'?0:(c.canvas.width-600)/2
+ c.beginPath();c.rect(-over,0,600+over*2,260);c.clip()
+ rect(-over,0,600+over*2,260,sky);ball(432,92,69,sun)
+ for(const [x,y,w] of [[70,68,100],[286,44,72],[478,105,94],[104,85,42]]){
+  rect(x,y,w,3,'#fff1cd');rect(x+12,y+7,w*.45,2,'#fff1cd')
+ }
+ for(const [x,y] of [[320,80],[345,69],[360,84]]){
+  c.save();c.translate(x,y);line('M0 0 Q7 -2 11 3 Q16 -3 23 -1 Q16 0 11 7 Q6 1 0 0',ink);c.restore()
+ }
+ c.globalAlpha=.32
+ for(let i=-Math.ceil(over/19);i<34+over/19;i++){const h=22+Math.abs(i*47)%51;rect(i*19,209-h,17,h,shade)}
+ c.globalAlpha=1
+ const tower=(x,y,w,h)=>{
+  rect(x-w/2,y,w,h,wall);rect(x+w/6,y,w/3,h,shade)
+  for(const k of [0,16,h*.54])rect(x-w*.62,y+k,w*1.24,4,ink)
+  ball(x,y-9,w*.46,shade);rect(x-w*.51,y-9,w*1.02,9,wall)
+  rect(x-1,y-w*.6-13,2,13,ink);arch(x,y+8,w*.13,7,ink)
+ }
+ if(kind===1||kind===4){
+  const tall=kind===4
+  rect(162,117,276,91,shade);rect(169,124,262,84,wall)
+  for(const x of [198,402])arch(x,174,13,35,ink)
+  rect(235,91,130,118,shade);rect(242,98,116,111,wall)
+  for(let j=0;j<11;j++)rect(240+j*11,84,5,10,shade)
+  arch(300,164,40,45,shade);arch(300,169,35,40,ink)
+  line('M266 162 Q269 146 300 123 Q331 146 334 162Z',ink)
+  for(let j=0;j<9;j++)arch(252+j*12,109,3,8,shade)
+  for(const x of [156,234,366,444]){
+   const y=tall?(x===156||x===444?38:59):(x===156||x===444?106:83)
+   tower(x,y,tall?26:22,208-y)
+  }
+ }else if(kind===2){
+  line('M245 209 L266 59 H303 L324 209Z',wall)
+  for(let i=0;i<3;i++)rect(263-i*7,77+i*46,43+i*14,22,shade)
+  rect(250,58,69,8,ink);rect(261,32,47,26,ink);rect(273,36,23,19,'#fff4b2')
+  line('M251 32 L285 13 L317 32Z',shade)
+  for(const x of [202,324]){rect(x,171,50,40,wall);rect(x-4,167,58,8,shade)}
+ }else if(kind===3){
+  for(const [x,r,y] of [[145,21,117],[455,21,117],[300,41,83]]){
+   ball(x,y,r,shade);rect(x-r,y,2*r,120-y+23,wall);rect(x-1,y-r-15,2,17,ink)
+   rect(x-r-5,y,2*r+10,6,ink)
+  }
+  rect(115,138,370,70,wall);rect(207,111,186,97,shade);rect(217,122,166,86,wall)
+  for(let x=126;x<480;x+=16)arch(x,157,5,50,ink)
+  for(let i=0;i<5;i++)rect(235-i*7,180+i*6,130+i*14,5,shade)
+ }else if(kind===5){
+  for(let i=0;i<11;i++){
+   const y=47+Math.abs(i-5)*15,x=130+i*34
+   ball(x,y,16,shade);rect(x-17,y,34,208-y,wall)
+   for(let j=y+13;j<202;j+=29){arch(x,j,8,10,shade);arch(x,j+2,4,8,ink);rect(x-15,j+10,30,3,'#ffe3ac')}
+  }
+ }else{
+  line('M0 197 Q88 143 160 157 Q262 70 323 144 Q386 96 600 173 V216 H0Z',shade)
+  for(const x of [171,267,363]){
+   rect(x,157,86,52,wall);line('M'+(x-9)+' 157l52 -33 52 33Z',ink);rect(x+33,177,20,32,shade)
+  }
+ }
+ for(const [x,y] of [[78,117],[526,132],[559,153]]){
+  c.save();c.translate(x,y);c.scale(.76,.76);line('M-15 143 Q3 44 0 0 Q12 47 -4 143Z',ink)
+  for(let i=-3;i<=3;i++){c.save();c.rotate(i*.68);line('M0 0 Q-36 -31 -66 8 Q-34 -6 0 4Z',ink);c.restore()}
+  c.restore()
+ }
+ rect(-over,207,600+over*2,53,ink)
+ for(let i=1;i<52+over/6;i++)rect((i*137)%(580+over*2)-over,210+i*17%48,7+i%25,1.4,i%3?sky:sun)
+ c.restore()
+}
+function postcard61(u,all){
+ if(failure||saving)return alert('Wait for your changes to save before creating a postcard.')
+ const visits=all.flatMap(x=>x.records), dates=unique(visits.map(t=>t.date.slice(0,7))).sort().reverse()
+ const months=dates.map(d=>new Date(d+'-01T12:00Z').toLocaleString('en-GB',{month:'long',year:'numeric',timeZone:'UTC'}))
+ pop('City postcard','<div class="card61"><select id="month61" aria-label="Postcard period">'+options(['All time',...months],'All time')+'</select><canvas width="1200" height="1000" id="print61"></canvas><input id="caption61" aria-label="Postcard caption" maxlength="76" placeholder="Write a caption"><div class="line"><button id="ai61">Suggest caption</button><button id="download61" class="rose">Save PNG</button><button id="share61" hidden>Share</button></div><small id="status61" role="status"></small></div>')
+ const el=$('print61'),c=el.getContext('2d'),period=$('month61'),caption=$('caption61'),status=$('status61'),ai=$('ai61'),share=$('share61')
+ let file,stats,version=0
+ c.scale(2,2)
+ function paint(){
+  const seq=++version
+  file=null;share.disabled=true
+  const d=dates[period.selectedIndex-1],matches=t=>!d||t.date.startsWith(d)
+  const a=visits.filter(matches)
+  stats=[all.filter(x=>x.records.some(matches)).length,a.length,a.filter(t=>t.by!=='Imported'&&!pending56(t)).length,a.filter(t=>t.status==='Acted').length]
+  c.fillStyle='#fff8e9';c.fillRect(0,0,600,500)
+  c.save();c.translate(14,14);c.scale(572/600,1);skyline61(c,u.city);c.restore()
+  const text=(s,x,y,font,col,max)=>{c.fillStyle=col;c.font=font;c.fillText(s,x,y,max)}
+  const ink='#193f46',red='#ae3648'
+  text('DFP    /    WEST & SOUTH                                  FIELD POST',31,44,'bold 13px monospace',ink,535)
+  text(u.city,26,328,'bold 49px Georgia,serif',ink,343)
+  text(period.value,386,321,'bold 19px sans-serif',red,187)
+  text([u.state,u.pm&&'Selected portfolio',u.q&&'Search results'].filter(Boolean).join('  /  ')||'All portfolios',29,353,'15px sans-serif',ink,536)
+  c.fillStyle='#e4d4be';c.fillRect(28,365,544,1)
+  stats.forEach((n,i)=>{
+   text(n,29+137*i,405,'bold 32px sans-serif',red,116)
+   text(['Centres visited','Visits','Reports filed','Follow-ups done'][i],29+137*i,428,'15px sans-serif',ink,129)
+  })
+  text(caption.value,28,473,'italic 22px Georgia,serif',ink,545)
+  el.setAttribute('aria-label',[u.city,period.value,stats[0]+' centres',stats[1]+' visits',stats[2]+' reports',stats[3]+' follow-ups done',caption.value].join(', '))
+  el.toBlob(blob=>{
+   if(!blob||seq!==version)return
+   file=new File([blob],'DFP-'+u.city.replace(/[^a-z0-9-]/gi,'_')+'-'+(d||'all')+'.png',{type:'image/png'})
+   share.hidden=!navigator.canShare?.({files:[file]});share.disabled=false
+  })
+ }
+ period.onchange=()=>{caption.value='';status.textContent='';paint()}
+ caption.oninput=paint
+ ai.onclick=async()=>{
+  const start=version
+  ai.disabled=true;status.textContent='Writing…'
+  try{
+   const device=localStorage.getItem('dfp-device')||crypto.randomUUID()
+   localStorage.setItem('dfp-device',device)
+   const res=await api('ask',{postcard:stats,mode:'Quick',region:'All regions',question:'Field postcard',device})
+   if(version===start){caption.value=res.answer.slice(0,76);paint()}
+   status.textContent='Review your caption before sharing.'
+  }catch{status.textContent='Suggestion unavailable. You can still write your own.'}
+  finally{ai.disabled=false}
+ }
+ $('download61').onclick=()=>{
+  const a=document.createElement('a');a.href=el.toDataURL();a.download=file?.name||'DFP-postcard.png';a.click()
+ }
+ share.onclick=async()=>{try{if(file)await navigator.share({files:[file]})}catch(e){if(e.name!=='AbortError')status.textContent='Save the PNG to share it manually.'}}
+ paint()
+}
+async function livingMap(){
+ const u=v===12?trip58:null
+ const places=geo61().places.filter(x=>!u?.pm||x.pms.includes(u.pm))
+ const key=s=>norm(s).replace('pondicherry','puducherry').replace(' & ',' and ')
+ const states=unique(places.map(x=>x.state||'State missing')).sort()
+ let focus=u?.state||''
+ pop('Visit map','<div class="atlas46"><div class="line"><strong>'+esc(u?.pm||'Team coverage')+'</strong><button id="archive61">Visit archive ›</button></div><div id="india46"></div><select aria-label="Choose state" id="state61">'+options(['All states',...states],focus||'All states')+'</select><div id="total61"></div><div id="cities61"></div><small>All time · Darker states have greater coverage. MapSVG via @svg-maps/india · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></small></div>')
+ const host=$('india46'),state=$('state61'),cities=$('cities61')
+ $('archive61').onclick=archive61
+ function paint(){
+  const rows=places.filter(x=>!focus||(x.state||'State missing')===focus)
+  const n=rows.filter(x=>x.t).length
+  $('total61').textContent=n+' of '+rows.length+' visited · '+(rows.length-n)+' to visit'
+  const svg=host.querySelector('svg')
+  if(svg)svg.setAttribute('viewBox',svg.dataset.original)
+  for(const path of host.querySelectorAll('path')){
+   const label=path.querySelector('title')?.textContent||''
+   const s=states.find(z=>key(z)===key(label))
+   const a=s?places.filter(x=>x.state===s):[],done=a.filter(x=>x.t).length
+   path.style.fill=!a.length?'#e5e9ea':!done?'#ffe0c4':['#fa9e8a','#ef6c67','#ce4057','#952644'][Math.ceil(4*done/a.length)-1]
+   path.style.opacity=focus&&focus!==s?'.42':'1'
+   if(!s)continue
+   if(focus===s){
+    const b=path.getBBox(),pad=Math.max(12,Math.max(b.width,b.height)*.14)
+    svg.setAttribute('viewBox',[b.x-pad,b.y-pad,b.width+2*pad,b.height+2*pad].join(' '))
+   }
+   path.style.cursor='pointer'
+   path.onclick=()=>{focus=focus===s?'':s;state.value=focus||'All states';paint();reveal(cities)}
+   path.setAttribute('aria-label',s+' '+done+' of '+a.length)
+  }
+  const groups=new Map()
+  for(const x of rows){
+   const city=x.city||'',k=JSON.stringify([city,x.state])
+   if(!groups.has(k))groups.set(k,{city,state:x.state,n:0,d:0})
+   const g=groups.get(k);g.n++;if(x.t)g.d++
+  }
+  const list=[...groups.values()].sort((a,b)=>b.n-a.n||a.city.localeCompare(b.city))
+  cities.innerHTML=list.map(g=>'<button><span>'+esc(g.city||'City missing')+'<small>'+esc(g.state||'State missing')+'</small></span><progress max="'+g.n+'" value="'+g.d+'"></progress><b>'+g.d+' / '+g.n+' ›</b></button>').join('')
+  cities.querySelectorAll('button').forEach((el,j)=>el.onclick=()=>{
+   const g=list[j]
+   modal.close()
+   if(v!==12)go(r,12)
+   Object.assign(trip58,{city:g.city,state:g.state,q:'',tab:'all',full59:false,missing61:!g.city,unknown61:!g.state})
+   visits58()
+   $('page').scrollIntoView({block:'start'})
+  })
+ }
+ state.onchange=()=>{focus=state.selectedIndex?state.value:'';paint()}
+ paint()
+ try{
+  const xml=await(await fetch('./india.svg')).text()
+  if(!host.isConnected)return
+  const svg=new DOMParser().parseFromString(xml,'image/svg+xml').documentElement
+  svg.querySelectorAll('circle').forEach(n=>n.remove())
+  svg.dataset.original=svg.getAttribute('viewBox')
+  host.append(document.importNode(svg,true));paint()
+ }catch{host.textContent='Select a state below.'}
+}

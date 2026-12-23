@@ -1,4 +1,4 @@
-# DFP South and West 5.8
+# DFP South and West 6.0
 
 ## Install without resetting data
 
@@ -6,7 +6,18 @@
 2. Upload the contents of this ZIP to the existing repository root. Include api and lib. Keep the same Vercel project, environment variables and Supabase database. Skip all old migration, import and setup steps. No SQL changes are needed.
 3. After deployment, reopen the production site on each device. Check one known visit in History and one vendor in Cost IDs. Search for a missing centre before re-entering any visits. The update cannot recover changes that never reached the database.
 
+## City passports
+
+Open Visit log → Map. Tap a shaded state or use the dropdown to zoom in. Select All states to zoom out. The map uses all dates for the current portfolio and region. It shows the fraction of distinct places visited, including places with imported dates. Visit archive retains the period filters and historical reports. City labels come from directory or lookup data. No approximate map pins are invented.
+
+Pick a city, then tap the illustration to create a postcard. The city strip uses the current filters and search. The card counts distinct visited places, visit records, filed reports and completed follow-ups, grouped by visit date. Imported dates count as visits but not reports. Review any filtered totals before sharing. No one is notified automatically. Download the PNG or use the system share menu on supported devices. Captions are optional. Suggest caption uses the existing Claude allowance and sends only the four counts as field data. Type a caption directly for free.
+
+Mumbai, Chennai, Bengaluru, Hyderabad and Jaipur have custom drawings. Other locations use a shared landscape. Motion respects the device reduced-motion preference. Haptics depend on browser support.
+
 ## Visit log
+ 
+Choose a city to see its stamps. Swipe across or tap Show all. A dated stamp opens all recorded visits for that centre. An empty pin opens a shortcut to mark a visit. Each stamp displays the most recent visit, even if you add an earlier date later. Only the selected PM, state, city and search matches are shown.
+
 
 The tab and phone shortcut open a dedicated page. Filter by portfolio, state or city. Search narrows the totals too. Coverage is cumulative. Visited counts distinct centre and state pairs with a team visit. To visit shows places with no recorded visit. NGOs without centres count as one place. An NGO-only visit does not mark every centre visited. History includes repeat visits. Reports due counts visits missing a note, photo or outcome and excludes imported date-only records. The PM filter uses current directory ownership. The visitor appears on each visit.
 
