@@ -26,6 +26,7 @@ const regions = ["South", "West", "Personal"],
     "",
     "Notes",
     "Assignments",
+    "Visit log",
   ],
   fmt = (d, opt) => new Date(d).toLocaleDateString("en-GB", opt),
   day = (d) => fmt(d, { weekday: "long", day: "numeric", month: "long" }),
@@ -181,7 +182,7 @@ function startRegion(i) {
   };
 }
 async function enterSpace(pm) {
-  viewer = pm;
+  trip58=undefined;viewer = pm;
   localStorage.setItem("dfp-workspace", pm);
   admin = pm === "Combined";
   homeRegion = teams[1].includes(pm) ? 1 : 0;
@@ -719,7 +720,7 @@ function focusHome() {
     '<div id="focusFuture"></div><div id="focusDone"></div>' +
     (!personal()
       ? '<div class="dailyBar">' +
-        btn("Field visit", "chooseVisit()", "light") +
+        reminders58() +
         btn("General notes", "quickLog()", "rose") +
         "</div>"
       : "") +
@@ -982,7 +983,20 @@ function mergeRows(base, mine, theirs) {
     T = new Map(theirs.map((x) => [x.id, x])),
     keep = new Map();
   for (const id of new Set([...B.keys(), ...M.keys(), ...T.keys()])) {
-    const pick = pickValue(B.get(id), M.get(id), T.get(id));
+    let pick = pickValue(B.get(id), M.get(id), T.get(id));
+    // Different centres at the same NGO can be visited concurrently.
+    if(!pick && B.get(id)?.ngo && M.has(id) && T.has(id)){
+      const base=B.get(id), mine=M.get(id), other=T.get(id)
+      const without = ({visits,...rest})=>rest
+      const rest=pickValue(without(base),without(mine),without(other))
+      if(rest){
+        const visits=mergeRows(base.visits||[],mine.visits||[],other.visits||[])
+        if(visits){
+          const keys=visits.map(t=>JSON.stringify([t.date,t.by,t.centre,t.state]))
+          if(new Set(keys).size===keys.length)pick=[{...rest[0],visits}]
+        }
+      }
+    }
     if (!pick) return null;
     // Reuse this tab's own object where it is unchanged, so open editors keep working.
     if (pick[0] !== undefined)
@@ -1079,6 +1093,10 @@ function absorb(scope, s, latest) {
   return true;
 }
 function statusLine() {
+  let sync=$("sync58")
+  if(!sync){sync=document.createElement("div");sync.id="sync58";sync.setAttribute("role","status");$("tabs").after(sync)}
+  sync.classList.toggle("warn58",!!failure)
+  sync.innerHTML=failure?'Unsaved · '+esc(failure)+btn("Retry","retry58()","light"):saving?"Saving…":"Saved online"
   $("status").textContent = failure
     ? "Unsaved · " + failure
     : saving
@@ -1147,6 +1165,7 @@ async function push(scope, s) {
         patch: workspacePatch(JSON.parse(s.base), JSON.parse(body)),
         version: s.version,
       });
+      if(!result?.version)throw Error("Save not confirmed. Retry before leaving.")
       s.version = result.version;
       s.base = body;
     } catch (e) {
@@ -1161,7 +1180,10 @@ async function push(scope, s) {
       merged = true;
     }
   }
-  if (scope === "shared" && v !== 2 && !personal()) tick52();
+  if (scope === "shared" && v !== 2 && !personal()) {
+    // A cosmetic failure must never reject a committed write or stall the queue.
+    try { tick52() } catch (err) { console.warn("Save animation skipped",err) }
+  }
   if (merged) {
     render();
     notify("Added changes saved on another device");
@@ -1196,7 +1218,7 @@ function keepPeople() {
 // When this tab comes back into view, pick up what other tabs and devices
 // saved meanwhile, so it doesn't keep editing an old copy.
 async function catchUp() {
-  if (document.hidden || !db || saving || failure || $("modal")?.open) return;
+  if (document.hidden || !db || saving || failure || $("modal")?.open || (v===12&&trip58?.picks.size)) return;
   const seq = session;
   let changed = false;
   try {
@@ -1218,7 +1240,7 @@ async function catchUp() {
 }
 document.addEventListener("visibilitychange", catchUp);
 window.addEventListener("beforeunload", (e) => {
-  if (saving || failure) {
+  if (saving || failure || trip58?.picks.size) {
     e.preventDefault();
     e.returnValue = true;
   }
@@ -1387,10 +1409,15 @@ function notify(t) {
   timer = setTimeout(() => ($("toast").hidden = true), 3300);
 }
 function go(a, b) {
+  if(v===12&&trip58?.picks.size&&(b!==12||a!==r)){
+    if(!confirm("Leave without marking selected visits?"))return
+    trip58=undefined
+  }
+  if(b===12&&v!==12)trip58=undefined
   visitFilter = "";
   openSummary = "";
   if (!admin && (a !== homeRegion || b === 2 || b === 11)) return;
-  if (b !== 9 && b !== 0) scopeAll = false;
+  if (b !== 9 && b !== 0 && b !== 12) scopeAll = false;
   if (b === 11) scopeAll = true;
   if (!admin && b === 0 && v !== 9) person = viewer;
   if (admin && !scopeAll && person && !teams[a]?.includes(person)) person = "";
@@ -1453,7 +1480,7 @@ function render() {
         "</div>"
       : "");
   if (v === 7) return askView();
-  const tabs = personal() ? [11, 3, 0] : admin ? [0, 1, 4, 5, 2] : [0, 1, 4, 5];
+  const tabs = personal() ? [11, 3, 0] : admin ? [0, 12, 1, 4, 5, 2] : [0, 12, 1, 4, 5];
   $("tabs").innerHTML = tabs
     .map((i) =>
       btn(
@@ -1469,6 +1496,7 @@ function render() {
       ),
     )
     .join("");
+  if(v===12)return visits58()
   if (v === 11 || (!personal() && v === 0)) return focusHome();
 
   if (v === 10)
@@ -3035,7 +3063,7 @@ const groups = [
   ["message"],
 ];
 const kinds = {
-  cost: ["Purchase orders", "Cost ID", "ngo vendor raised due"],
+  cost: ["Cost IDs", "Cost ID", "ngo vendor raised due cycle"],
   suppliers: ["Vendors", "Vendor", "vendor model ngo"],
   bid: ["Rebidding", "Rebidding", "ngo reason submitted out done"],
   feedback: ["Vendor feedback", "Feedback", "vendor feedback date status"],
@@ -3057,7 +3085,7 @@ const kinds = {
 const fields = {
   ngo: "NGO",
   vendor: "Vendor",
-  raised: "Cost ID",
+  raised: "Cost ID",cycle:"Cycle",
   due: "Next Cost ID due",
   model: "Meal model",
   reason: "Reason",
@@ -3124,6 +3152,66 @@ function opSwitch(g, s) {
       "";
   render();
 }
+function costs58(o,b,includeHidden=false){
+ const mappings=group54(o,b)
+ const vendors=[...new Map(mappings.filter(m=>m.vendor).map(m=>[norm(m.vendor),m.vendor])).values()]
+ if(!vendors.length)vendors.push('')
+ return vendors.map((vendor,j)=>{
+  const rows=mappings.filter(m=>norm(m.vendor||'')===norm(vendor))
+  const old=o.costs58?.find(x=>norm(x.vendor)===norm(vendor))
+  const legacy=!old&&!o.costs58?.length
+  const review=vendors.length>1&&!old&&(o.prior58||(!o.costs58?.length&&(o.cost||o.nextCost)))
+  const initial=o.prior58||{cost:o.cost,due:o.nextCost}
+  return {origin:'org',link:o.id,id:o.id+'_cost'+j,ngo:o.ngo,vendor,pms:values54(rows,'pm'),centres:values54(rows,'centre'),reports:o.costReports||[],hidden:old?.hidden,
+   raised:old?.raised??(legacy&&vendors.length===1&&o.cost==='Raised'?'Yes':'No'),
+   due:old?.due??((legacy||review)?(initial.due||'').slice(0,7):''),cycle:old?.cycle||'Monthly',
+   review:review?'Previous NGO status · '+(initial.cost||'Unspecified')+' '+(initial.due||'')+' · Confirm per vendor':''
+  }
+ }).filter(x=>includeHidden||!x.hidden)
+}
+function setCost58(b,o,z,hide=false){
+ const rows=costs58(o,b,true)
+ const x=rows.find(a=>norm(a.vendor)===norm(z.vendor||''))||(!z.vendor&&rows.length===1?rows[0]:null)
+ if(!x)throw Error('Select one mapped vendor for '+o.ngo+'.')
+ if(!o.costs58?.length&&(o.cost||o.nextCost))o.prior58={cost:o.cost||'',due:o.nextCost||''}
+ const list=o.costs58??=[]
+ let item=list.find(a=>norm(a.vendor)===norm(x.vendor))
+ if(!item){item={vendor:x.vendor};list.push(item)}
+ if(x.raised==="Yes"&&x.due&&(x.due!==z.due||z.raised!=="Yes"))(item.history??=[]).push({due:x.due,raised:"Yes",cycle:x.cycle})
+ Object.assign(item,{raised:z.raised,due:z.due||'',cycle:z.cycle||x.cycle,hidden:hide})
+ o.hideCost=false
+ const active=costs58(o,b)
+ o.cost=active.length&&active.every(a=>a.raised==='Yes')?'Raised':'Pending'
+ o.nextCost=active.filter(a=>a.raised!=='Yes').map(a=>a.due).filter(Boolean).sort()[0]||active.map(a=>a.due).filter(Boolean).sort()[0]||''
+}
+function soon58(x,today=istToday()){
+ if(!x.due||x.raised==='Yes')return false
+ const m=today.slice(0,7)
+ const next=addDays(m+'-01',32).slice(0,7)
+ return x.due===m||x.due<m||(x.cycle&&x.cycle!=='Monthly'&&x.due===next)
+}
+function nextCycle58(i){
+ const x=visible[i]
+ const date=new Date(x.due+"-01T00:00:00Z")
+ date.setUTCMonth(date.getUTCMonth()+(x.cycle==="Quarterly"?3:1))
+ const month=date.toISOString().slice(0,7)
+ form("Next Cost ID",'<p>'+esc(x.ngo+' · '+x.vendor)+'</p><p>Keep the raised entry in the history and start a pending cycle.</p>'+field("due","Next month",x.cycle==="Other multi-month"?"":month,"month"),z=>{
+   if(!z.due||z.due<=x.due){alert("Choose a later month.");return false}
+   try{putTrack(D(),"cost",{...x,raised:"No",due:z.due},x)}catch(e){alert(e.message);return false}
+ })
+}
+function reminders58(){
+ return rangeTeam().map(i=>{
+  const list=asRows('cost',db[i]).filter(x=>soon58(x)&&(admin||!x.pms?.length||x.pms.includes(viewer)))
+  return list.length?btn(esc(regions[i])+' · '+list.length+' Cost ID'+(list.length===1?'':'s')+' due or upcoming ›','go('+i+',4);opSwitch(0,0);vendorFilter="Due soon";sheet()','rem58'):''
+ }).join('')
+}
+function retry58(){
+ if(saving||!failure)return
+ failure=''
+ for(const k of ['shared','private'])if(state[k]&&live(k)){state[k].queued=null;enqueue(k)}
+ statusLine()
+}
 function asRows(k, b = D()) {
   let a = (b.logs || [])
     .filter((x) => x.kind === k)
@@ -3135,14 +3223,7 @@ function asRows(k, b = D()) {
   const mapped = (o, data) =>
     a.push({ ...data, ngo: o.ngo, id: o.id, origin: "org" });
   for (const o of b.orgs) {
-    if (k === "cost" && !o.hideCost)
-      mapped(o, {
-        vendor: joined54(o, "vendor", b),
-        pms: values54(group54(o, b), "pm"),
-        reports: o.costReports || [],
-        raised: o.cost === "Raised" ? "Yes" : "No",
-        due: (o.nextCost || "").slice(0, 7),
-      });
+    if(k==="cost"&&!o.hideCost)a.push(...costs58(o,b))
     if (k === "suppliers" && !o.hideSupply) a.push(...suppliers54(o, b));
     if (
       k === "bid" &&
@@ -3194,9 +3275,8 @@ function removeTrack(b, k, x) {
     return;
   }
   if (x.origin === "org") {
-    const o = b.orgs.find((o) => o.id === x.id);
-    if (k === "cost")
-      Object.assign(o, { hideCost: true, cost: "", nextCost: "" });
+    const o = b.orgs.find((o) => o.id === (x.link||x.id));
+    if (k === "cost")return setCost58(b,o,x,true);
     if (k === "suppliers") o.hideSupply = true;
     if (k === "bid")
       for (const key of [
@@ -3219,6 +3299,7 @@ function removeTrack(b, k, x) {
   }
 }
 function choices33(k, f) {
+  if(f==="cycle")return ["Monthly","Quarterly","Other multi-month"]
   if (checks33.includes(f)) return ["No", "Yes"];
   if (f === "status")
     return k === "query"
@@ -3378,7 +3459,8 @@ function putTrack(b, k, input, old) {
       return;
     }
   }
-  if (k === "cost" && org) {
+  if (k === "cost" && org && old?.origin!=="logs") {
+    if(old?.origin==="org"&&old.link!==org.id)throw Error("NGO changed. Reopen Cost IDs.")
     if (
       z.vendor &&
       joined54(org, "vendor", b) &&
@@ -3387,7 +3469,6 @@ function putTrack(b, k, input, old) {
         .some((t) => norm(t) === norm(z.vendor))
     )
       throw Error("Change this NGO’s vendor in the directory first.");
-    if (old?.origin === "logs") removeTrack(b, k, old);
     if (z.vendor && !joined54(org, "vendor", b)) {
       org.vendor = z.vendor;
       for (const c of b.centres.filter(
@@ -3398,12 +3479,8 @@ function putTrack(b, k, input, old) {
           c.mappings.map((m) => ({ ...m, vendor: z.vendor })),
         );
     }
-    Object.assign(org, {
-      cost: z.raised === "Yes" ? "Raised" : "Pending",
-      nextCost: z.due,
-      hideCost: false,
-    });
-    return;
+    setCost58(b,org,z)
+    return
   }
   if (
     k === "suppliers" &&
@@ -3424,7 +3501,7 @@ function putTrack(b, k, input, old) {
       (y) =>
         y.kind === k &&
         ((org && y.link === org.id) || norm(y.ngo) === norm(z.ngo)) &&
-        y.message === z.message,
+        y.message === z.message && (k!=="cost"||norm(y.vendor||"")===norm(z.vendor||"")),
     );
     if (x && same && same !== x) throw Error("This entry already exists.");
     x = x || same;
@@ -3564,16 +3641,22 @@ function batchTrack(k, z, names) {
     throw Error("Select at least one NGO or type a name and tap Use.");
   const copy = structuredClone(D());
   const existing = k === "cost" ? asRows(k, copy) : [];
-  if (k === "cost" && z.raised === "Keep current" && !z.due)
+  if(z.cycle==="Keep current")z.cycle=""
+  if (k === "cost" && z.raised === "Keep current" && !z.due&&!z.cycle)
     throw Error("Choose the Cost ID status or the next due month.");
   for (const ngo of names) {
     const org = copy.orgs.find((a) => norm(a.ngo) === norm(ngo));
     const input = { ...z, ngo };
     if (k === "cost") {
-      const original = existing.find((x) => norm(x.ngo) === norm(ngo));
+      const matches=existing.filter(x=>norm(x.ngo)===norm(ngo))
+      if(matches.length>1||org&&costs58(org,copy,true).length>1){
+        for(const a of matches)putTrack(copy,k,{...a,raised:z.raised==="Keep current"?a.raised:z.raised,due:z.due||a.due,cycle:z.cycle||a.cycle},a)
+        continue
+      }
+      const original=matches[0];
       input.vendor =
-        org?.vendor || original?.vendor || (names.length === 1 ? z.vendor : "");
-      input.due = z.due || original?.due || "";
+        original?.vendor || org?.vendor || (names.length === 1 ? z.vendor : "");
+      input.cycle=z.cycle||original?.cycle||"Monthly";input.due = z.due || original?.due || "";
       if (z.raised === "Keep current") input.raised = original?.raised || "No";
     }
     if (k === "message") {
@@ -3623,7 +3706,7 @@ function trackEdit(id) {
       html += pick(
         f,
         fields[f],
-        multi && f === "raised" ? ["Keep current", ...opts] : opts,
+        multi && ["raised","cycle"].includes(f) ? ["Keep current", ...opts] : opts,
         val,
       );
       continue;
@@ -3719,7 +3802,7 @@ function trackEdit(id) {
     picker = ngoPicker(f, k);
     if (k === "cost") {
       f.due.parentElement.firstChild.textContent =
-        "Next due month (blank keeps current)";
+        "Due month · applies to all vendors of selected NGOs";
       f.vendor.closest("label").hidden = true;
     }
   }
@@ -3735,10 +3818,6 @@ function trackEdit(id) {
     f.audience.onchange = toggle;
     toggle();
   }
-  if (f.due && x)
-    f.due.onchange = () => {
-      if (x.due && f.due.value !== x.due) f.raised.value = "No";
-    };
   if (f.ngo && !multi)
     f.ngo.oninput = () => {
       const o = D().orgs.find((o) => norm(o.ngo) === norm(f.ngo.value));
@@ -3754,14 +3833,6 @@ function trackEdit(id) {
 function changeTrack(i, f, val) {
   const x = visible[i],
     k = kindNow();
-  if (
-    k === "cost" &&
-    f === "due" &&
-    x.due &&
-    val !== x.due &&
-    x.raised === "Yes"
-  )
-    x.raised = "No";
   try {
     putTrack(D(), k, { ...x, [f]: val }, x);
     render();
@@ -3838,7 +3909,7 @@ function operations() {
       : k === "query" || k === "feedback"
         ? unique(pool.map((t) => t.status))
         : k === "cost"
-          ? ["Raised", "Not raised", "Overdue"]
+          ? ["Raised", "Not raised", "Due soon", "Overdue"]
           : [];
   const optionsBar =
     (topic
@@ -3881,14 +3952,14 @@ function operations() {
               : "Not raised"
             : x.status;
       return (
-        (!pmFilter || pm === pmFilter || x.pms?.includes(pm)) &&
+        (!pmFilter || pm === pmFilter || x.pms?.includes(pmFilter)) &&
         (!trackFilter ||
           (topic === "vendor"
             ? norm(x[topic] || "") === norm(trackFilter)
             : x[topic] === trackFilter)) &&
         (!vendorFilter ||
           status === vendorFilter ||
-          (vendorFilter === "Overdue" && lateCost(x))) &&
+          (vendorFilter === "Overdue" && lateCost(x)) || (vendorFilter==="Due soon"&&soon58(x))) &&
         norm(
           [
             ...keys.map((f) => x[f]),
@@ -3902,7 +3973,7 @@ function operations() {
     })
     .sort((a, b) =>
       k === "cost"
-        ? Number(!!lateCost(b)) - Number(!!lateCost(a)) ||
+        ? 
           (a.ngo || "").localeCompare(b.ngo)
         : k === "suppliers"
           ? a.vendor.localeCompare(b.vendor)
@@ -3943,6 +4014,8 @@ function operations() {
                   )
                   .join("") +
                 "</details>";
+            if(f==="cycle")html='<select aria-label="Cost ID cycle" onchange="changeTrack('+i+',\'cycle\',this.value)">'+options(choices33(k,f),value)+'</select>'
+            if(f==="vendor"&&x.review)html+='<small class="dueLate">'+esc(x.review)+'</small>'
             if (checks33.includes(f))
               html =
                 '<input type="checkbox" aria-label="' +
@@ -3961,7 +4034,8 @@ function operations() {
                 '" onchange="changeTrack(' +
                 i +
                 ",'due',this.value)\">" +
-                (lateCost(x) ? '<small class="dueLate">Overdue</small>' : "");
+                (lateCost(x) ? '<small class="dueLate">Overdue</small>' : soon58(x)?'<small class="dueLate">'+(x.due>istToday().slice(0,7)?'Due next month · 10th':'Due by 10th')+'</small>':'');
+            if(f==="due"&&x.raised==="Yes"&&value&&x.origin==="org")html+=btn("Next cycle","nextCycle58("+i+")","open58")
             if (f === "date" && ["compliance", "event"].includes(k) && value)
               html += "<small>" + elapsed(value) + "</small>";
             if (k === "feedback" && f === "vendor")
@@ -3988,6 +4062,7 @@ function operations() {
     )
     .join("");
   let summary = "";
+  if(k==="cost")summary=visible.filter(x=>x.raised==="Yes").length+" of "+visible.length+" raised · "+visible.filter(x=>soon58(x)).length+" due or upcoming"
   if (k === "query" && visible.length)
     summary = unique(visible.map((x) => x.category))
       .map((t) =>
@@ -4144,9 +4219,10 @@ function importTrack() {
           if (k === "cost" || k === "suppliers") {
             const o = copy.orgs.find((t) => norm(t.ngo) === norm(data.ngo));
             if (k === "cost" && o) {
-              if (idx[keys.indexOf("raised")] < 0)
-                data.raised = o.cost === "Raised" ? "Yes" : "No";
-              if (idx[keys.indexOf("due")] < 0) data.due = o.nextCost || "";
+              const list=costs58(o,copy,true)
+              const prior=list.find(a=>norm(a.vendor)===norm(data.vendor||""))||(list.length===1?list[0]:null)
+              if(!prior)throw Error("Specify one vendor per NGO row.")
+              for(const f of ["raised","due","cycle"])if(idx[keys.indexOf(f)]<0||!data[f])data[f]=prior[f]
             }
             if (k === "suppliers" && o && !data.model)
               data.model = o.model || "";
@@ -4316,162 +4392,154 @@ function city55(name,state){
  return cityIndex55[(h>>>0).toString(16)]||''
 }
 function pending56(t){return t.by!=='Imported'&&!t.note?.trim()&&!t.photo&&!t.outcome?.trim()}
-function chooseVisit(previous={}){
- let state=previous.state||'', city=previous.city||'', browse=!!previous.browse
- const rows=[]
+let trip58, visitRows58=[], export58=[]
+function chooseVisit(){
+ if(modal.open)modal.close()
+ if(v!==12)go(r,12)
+ else visits58()
+}
+function iso58(s){
+ return /^\d{4}-\d\d-\d\d$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s&&s<=istToday()
+}
+const pretty58=d=>iso58(d)?new Date(d+'T12:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}):'Choose date'
+function visits58(){
+ $('bar').innerHTML='';$('foot').innerHTML=''
+ const today=istToday()
+ const key=[viewer,...journalScope()].join('/')
+ if(trip58?.key!==key)trip58={key,pm:admin?'':viewer,city:'',state:'',q:'',tab:'left',by:viewer,date:today,picks:new Set()}
+ const u=trip58
+ const places=[],history=[]
  for(const {i,o} of partners()){
-  const centres=db[i].centres.filter(c=>norm(c.ngo)===norm(o.ngo))
-  for(const c of centres.length?centres:[null]){
-   const states=unique(links54(c,o).map(a=>a.state||o.state))
-   for(const s of states.length?states:[''])rows.push({i,o,c,state:s,centre:c?.name||'',mine:links54(c,o).some(a=>a.pm===viewer)})
-  }
- }
- rows.sort((a,b)=>b.mine-a.mine||a.o.ngo.localeCompare(b.o.ngo)||a.centre.localeCompare(b.centre))
- pop('Field visit',`<section class="visit55"><div class="pair56"><select id="owner56" aria-label="Portfolio or report author"></select></div>
- <div id="coverage57"></div><div id="tabs56"></div><small id="scope56"></small>
- <input disabled type="search" id="visitFind" placeholder="City, NGO or centre" aria-label="Search by city, NGO or centre" autocomplete="off">
- <div id="filters55"></div><div id="places55"></div><div id="when56" hidden><label>Visited on<input required type="date" id="date56"></label><select id="visitor56" aria-label="Visited by"></select></div><div id="results55"></div><div id="bar56" hidden><button type="button">Clear</button><button class="rose" type="button"></button></div></section>`)
- modal.classList.add('field46')
- const q=$('visitFind'),filters=$('filters55'),places=$('places55'),results=$('results55')
- q.disabled=false;q.value=previous.q||''
- const aliases=s=>norm(s).replace(/bangalore/g,'bengaluru').replace(/mysuru/g,'mysore').replace(/pondicherry/g,'puducherry').replace(/bombay/g,'mumbai').replace(/trichy/g,'tiruchirappalli').replace(/[^a-z0-9\u0080-\uffff]/g,'')
- const today=istToday(),chosen=new Map(),owner=$('owner56'),tabs=$('tabs56'),bar=$('bar56'),date=$('date56'),visitor=$('visitor56')
- const pms=journalScope().flatMap(i=>teams[i])
- owner.innerHTML='<option value="">Whole team</option>'+options(pms,previous.pm??(admin?'':viewer))
- visitor.innerHTML=options(admin?['Combined',...pms]:[viewer],previous.by||viewer)
- visitor.hidden=!admin
- date.max=date.value=today
- date.value=previous.date||today
- let mode=previous.mode||'mark'
- const reports=partners().flatMap(({i,o})=>visitList(o).filter(pending56).map(t=>({i,o,t,centre:t.centre,state:visitState(i,o,t)}))).sort((a,b)=>b.t.date.localeCompare(a.t.date))
- for(const x of reports)x.c=db[x.i].centres.find(c=>norm(c.ngo)===norm(x.o.ngo)&&norm(c.name)===norm(x.centre))
- function back(){return {city,state,browse,q:q.value,pm:owner.value,mode,by:visitor.value,date:date.value}}
- function discard(){return !chosen.size||confirm('Discard unmarked selections?')}
- modal.querySelector('[aria-label=Close]').onclick=()=>{if(discard())modal.close()}
- const cancel=e=>{if(q.isConnected&&!discard())e.preventDefault()}
- modal.addEventListener('cancel',cancel)
- modal.addEventListener('close',()=>modal.removeEventListener('cancel',cancel),{once:true})
- function update(){
-  bar.hidden=!chosen.size
-  bar.querySelector('button:last-child').textContent='Mark '+chosen.size+' visited'
-  modal.dataset.changed=chosen.size?'1':''
- }
- bar.firstElementChild.onclick=()=>{chosen.clear();show()}
- bar.lastElementChild.onclick=()=>{
-  if(!chosen.size)return
-  let added=0
-  for(const [x,d] of chosen){
-   if(x.history.some(t=>t.date===d&&t.by===visitor.value))continue
-   ;(x.o.visits??=[]).unshift({id:uid(),centre:x.centre,centreId:x.c?.id||'',date:d,state:x.state,by:visitor.value,note:'',status:'None',acted:'',closedBy:'',outcome:''})
-   added++
-  }
-  chosen.clear()
-  render()
-  chooseVisit({...back(),mode:'mark',browse:false,q:'',city:'',state:'',pm:owner.value&&owner.value!==visitor.value?'':owner.value})
-  const confirmation=$('scope56')
-  confirmation.textContent='Saving visits…'
-  pending.then(()=>{if(confirmation.isConnected&&!$('places55').hidden)confirmation.textContent=failure?'Save failed. Check your connection.':added+' marked · Open Reports due to write later.'})
- }
- visitor.onchange=()=>{if(!discard()){visitor.value=visitor.dataset.last;return}chosen.clear();visitor.dataset.last=visitor.value;show()}
- visitor.dataset.last=visitor.value
- date.onchange=()=>{if(!date.value||date.value>today)date.value=today;show()}
- owner.onchange=()=>{state=city=q.value='';browse=false;draw()}
- function show(){
-  update()
-  const terms=q.value.trim().split(/\s+/).map(aliases).filter(Boolean)
-  const matches=x=>(!state||state===x.state)&&(!city||x.city===city)&&terms.every(t=>x.search.includes(t))
-  const all=rows.filter(x=>matches(x)&&(!owner.value||links54(x.c,x.o).some(a=>a.pm===owner.value)))
-  for(const x of rows){
-   x.history=visitList(x.o).filter(t=>(t.centreId?t.centreId===x.c?.id:norm(t.centre||'')===norm(x.centre))&&(!t.state||!x.state||norm(t.state)===norm(x.state)))
-   x.latest=x.history[0]
-  }
-  const visited=all.filter(x=>x.latest).sort((a,b)=>b.latest.date.localeCompare(a.latest.date))
-  const pending=reports.filter(x=>matches(x)&&(!owner.value||x.t.by===owner.value))
-  const lists={mark:all,visited,left:all.filter(x=>!x.latest),reports:pending}
-  $('coverage57').innerHTML=all.length?`<span>${visited.length} of ${all.length} places visited</span><progress aria-label="Team coverage" value="${visited.length}" max="${all.length}"></progress>`:''
-  tabs.innerHTML=['Mark visits','Visited','To visit','Reports due'].map((label,j)=>{
-   const k=Object.keys(lists)[j]
-   return '<button type="button" aria-pressed="'+(mode===k)+'">'+(j?'<strong>'+lists[k].length+'</strong>':'<strong>✓</strong>')+label+'</button>'
-  }).join('')
-  Array.from(tabs.children).forEach((b,j)=>b.onclick=()=>{mode=Object.keys(lists)[j];browse=false;show();tabs.children[j].focus({preventScroll:true})})
-  const home=mode==='mark'&&!state&&!city&&!browse&&!q.value.trim()
-  places.hidden=!home
-  $('when56').hidden=home||mode==='reports'||mode==='visited'
-  $('scope56').textContent=mode==='reports'?'Unfinished reports by visitor':mode==='mark'?(home?'Pick a place to mark visits or write a report.':'Set a date, then tap places. Change dates to keep adding.'):mode==='visited'?'Last visit by anyone on the team':'No visit recorded yet'
-  results.replaceChildren()
-  if(home)return
-  const found=lists[mode]
-  const mark=mode==='mark'||mode==='left'
-  results.innerHTML=`<div class="head55"><strong role="status">${found.length} ${found.length===1?'match':'matches'}</strong><button type="button">All places</button></div>`+
-   (found.map(x=>{
-    const t=x.t||x.latest, last=x.t||x.history[0],d=chosen.get(x)
-    const exists=mark&&x.history.find(a=>a.date===date.value&&a.by===visitor.value)
-    const details=[x.centre&&x.centre!==x.o.ngo?x.o.ngo:'',x.city||x.state,last&&visitLabel(last.date)+' · '+last.by].filter(Boolean)
-    return `<div class="place56"><button type="button" class="row55" ${mark?'aria-pressed="'+!!d+'"':''} ${exists&&!d?'disabled':''}><span>${esc(x.centre||x.o.ngo)}<small>${esc(details.join(' · '))}</small></span><b>${mark?(d?'✓ '+esc(visitLabel(d)):exists?'Marked':'○'):'›'}</b></button>${mark?'<button class="write56" type="button">'+(exists&&!pending56(exists)?'View':'Report')+'</button>':''}</div>`
-   }).join('')||'<p class="soft">'+(mode==='reports'&&!state&&!city&&!q.value?'No reports due.':'No matches for these filters.')+'</p>')
-  results.querySelector('button').onclick=()=>{city=state=q.value='';browse=false;draw()}
-  results.querySelectorAll('.place56').forEach((el,j)=>{
-   const x=found[j]
-   function openReport(){
-    if(!discard())return
-    const d=chosen.get(x)||date.value||today
-    const t=x.t||(mark?x.history.find(a=>a.date===d&&a.by===visitor.value):x.latest)
-    visitForm(x.i,x.o.id,t?.id,{centre:x.centre,state:x.state,by:visitor.value,date:d,back:back()})
+  const kids=db[i].centres.filter(c=>norm(c.ngo)===norm(o.ngo))
+  const group=[]
+  for(const c of kids.length?kids:[null]){
+   const links=links54(c,o),states=unique(links.map(a=>a.state||o.state))
+   for(const state of states.length?states:['']){
+    const centre=c?.name||'',pms=unique(links.filter(a=>(a.state||o.state||'')===state).map(a=>a.pm))
+    const x={i,o,c,centre,state,pms,city:c?.city||city55(centre,state),key:JSON.stringify([i,o.id,c?.id,state]),records:[]}
+    places.push(x);group.push(x)
    }
-   el.firstElementChild.onclick=mark?()=>{
-    if(!date.value||date.value>today){date.reportValidity();return}
-    if(chosen.has(x))chosen.delete(x);else chosen.set(x,date.value)
-    const b=el.firstElementChild
-    b.setAttribute('aria-pressed',String(chosen.has(x)))
-    b.lastElementChild.textContent=chosen.has(x)?'✓ '+visitLabel(date.value):'○'
-    update()
-   }:openReport
-   if(mark)el.lastElementChild.onclick=openReport
-  })
+  }
+  for(const t of visitList(o)){
+   const candidates=group.filter(x=>(t.centreId?t.centreId===x.c?.id:norm(t.centre||'')===norm(x.centre))&&(!t.state||!x.state||norm(t.state)===norm(x.state)))
+   const x=candidates.length===1?candidates[0]:null
+   if(x)x.records.push(t)
+   history.push({...x,i,o,t,centre:x?.centre||t.centre||'',state:x?.state||t.state||'',city:x?.city||'',pms:x?.pms||unique(group.flatMap(y=>y.pms))})
+  }
+ }
+ for(const x of places)x.t=x.records[0]
+ const pms=unique([...journalScope().flatMap(i=>teams[i]),...places.flatMap(x=>x.pms)])
+ const select=(k,label,list)=>'<select aria-label="'+label+'" id="f58'+k+'"><option value="">'+label+'</option>'+options(list,u[k])+'</select>'
+ const portfolio=x=>!u.pm||x.pms.includes(u.pm)
+ const eligible=places.filter(portfolio)
+ const towns=unique(eligible.filter(x=>!u.state||x.state===u.state).map(x=>x.city))
+ if(!towns.includes(u.city))u.city=''
+ const menu=select('pm','All PMs',pms)+select('state','All states',unique(eligible.map(x=>x.state)))+select('city','All cities',towns)
+ $('page').innerHTML=`<section class="vis58"><header><h2>Visit log</h2><div><button id="map58">Map</button>${admin?'<button id="export58">Export CSV</button>':''}</div></header>
+ <div class="filters58">${menu}</div><div id="stats58"></div><div id="progress58"></div>
+ <div class="search58"><input type="search" id="find58" value="${esc(u.q)}" placeholder="Search NGO, centre or city" aria-label="Search NGO, centre or city"><button id="all58">All places</button></div>
+ <div id="dateBox58"><label>Visit date<input type="date" id="date58" required max="${today}" value="${esc(u.date)}"></label>
+ ${admin?'<label>Visited by<select id="by58">'+options(['Combined',...journalScope().flatMap(i=>teams[i])],u.by)+'</select></label>':''}</div>
+ <div class="hint58" id="hint58"></div><div id="rows58"></div><div id="save58" hidden><button id="clear58">Clear</button><button id="commit58" class="rose"></button></div></section>`
+ $('map58').onclick=livingMap
+ if(admin)$('export58').onclick=exportVisits58
+ for(const f of ['pm','city','state'])$('f58'+f).onchange=e=>{
+  u[f]=e.target.value
+  if(f==='pm')u.state=''
+  if(f!=='city')u.city=''
+  if(admin&&f==='pm')u.by=u.pm||'Combined'
+  u.q='';visits58()
+ }
+ const day=$('date58')
+ function footer(){
+  $('save58').hidden=!u.picks.size
+  $('commit58').disabled=!iso58(u.date)||!!failure
+  $('commit58').textContent='Mark '+u.picks.size+' visited · '+pretty58(u.date)
  }
  function draw(){
-  if(!q.isConnected)return
-  const portfolio=rows.filter(x=>!owner.value||links54(x.c,x.o).some(a=>a.pm===owner.value))
-  const states=unique(portfolio.map(x=>x.state))
-  for(const x of [...rows,...reports]){
-   x.city=x.c?.city||city55(x.centre,x.state)
-   x.search=aliases([x.centre,x.o.ngo,x.state,x.city,...links54(x.c,x.o).map(a=>a.pm)].join(' '))
-  }
-  const towns=unique(portfolio.filter(x=>!state||state===x.state).map(x=>x.city))
-  if(city&&!towns.includes(city))city=''
-  filters.innerHTML=`<select aria-label="State"><option value="">All states</option>${options(states,state)}</select><select aria-label="City"><option value="">All cities</option>${options(towns,city)}</select>`
-  const [s,c]=filters.children
-  s.onchange=()=>{state=s.value;city='';browse=true;draw()}
-  c.onchange=()=>{city=c.value;browse=true;show()}
-  const count=name=>portfolio.filter(x=>x.city===name).length
-  const top=towns.slice().sort((a,b)=>count(b)-count(a)).slice(0,4)
-  if(towns.includes('Chennai')&&!top.includes('Chennai'))top[3]='Chennai'
-  places.innerHTML=portfolio.length?`<div class="pair55"><div id="atlas55"></div><div class="towns55">${top.map(name=>`<button type="button">${esc(name)} <small>${count(name)}</small></button>`).join('')}</div></div><button class="all55" type="button">Browse all centres →</button><small class="credit55">Tap a state or choose a city · MapSVG, CC BY 4.0</small>`:'<p>No places in this portfolio. Try Whole team.</p>'
-  places.querySelectorAll('.towns55 button').forEach((b,j)=>b.onclick=()=>{city=c.value=top[j];show();results.querySelector('.row55')?.focus({preventScroll:true})})
-  const all=places.querySelector('.all55')
-  if(all)all.onclick=()=>{browse=true;show()}
-  const host=$('atlas55')
-  if(host){
-   map55??=fetch('./india.svg').then(r=>r.text()).then(xml=>new DOMParser().parseFromString(xml,'image/svg+xml').querySelector('svg')).catch(()=>null)
-   map55.then(svg=>{
-    if(!svg||!host.isConnected)return
-    const map=document.importNode(svg,true)
-    map.querySelectorAll('circle').forEach(el=>el.remove())
-    map.setAttribute('aria-hidden','true')
-    for(const path of map.querySelectorAll('path')){
-     const match=states.find(a=>aliases(a)===aliases(path.querySelector('title')?.textContent||''))
-     path.style.fill=match?'#db364f':'#dedfe3'
-     if(match){path.style.cursor='pointer';path.onclick=()=>{state=match;city='';draw()}}
+  const normalize=s=>norm(s).replaceAll('bangalore','bengaluru').replaceAll('bombay','mumbai').replace(/[^a-z0-9\u0080-\uffff]/g,'')
+  const words=u.q.split(/\s+/).map(normalize)
+  const fits=x=>portfolio(x)&&(!u.state||u.state===x.state)&&(!u.city||u.city===x.city)&&words.every(w=>normalize([x.o.ngo,x.centre,x.city,x.state].join(' ')).includes(w))
+  const all=places.filter(fits).sort((a,b)=>a.o.ngo.localeCompare(b.o.ngo)||a.centre.localeCompare(b.centre))
+  const records=history.filter(fits).sort((a,b)=>b.t.date.localeCompare(a.t.date))
+  const lists={visited:all.filter(x=>x.t).sort((a,b)=>b.t.date.localeCompare(a.t.date)),left:all.filter(x=>!x.t),due:records.filter(x=>pending56(x.t)),all,history:records}
+  export58=[...records,...lists.left]
+  const mode=k=>{u.tab=k;draw()}
+  $('stats58').innerHTML=['Visited','To visit','Reports due'].map((name,j)=>{
+    const k=['visited','left','due'][j]
+    return '<button data-mode="'+k+'" aria-pressed="'+(u.tab===k)+'"><strong>'+lists[k].length+'</strong>'+name+'</button>'
+  }).join('')
+  $('stats58').querySelectorAll('button').forEach(b=>b.onclick=()=>mode(b.dataset.mode))
+  $('progress58').innerHTML='<progress aria-label="Coverage" max="'+(all.length||1)+'" value="'+lists.visited.length+'"></progress><button id="history58">'+records.length+' visits · History ›</button>'
+  $('history58').onclick=()=>mode('history')
+  $('all58').onclick=()=>mode('all')
+  const report=['due','history'].includes(u.tab)
+  $('dateBox58').hidden=report
+  $('hint58').textContent=({left:'Tap centres to mark them visited.',visited:'Last visit shown. Tap to record another visit.',all:'All places · Select centres for the same date.',due:'Tap a visit to finish its report.',history:'Visit history · Tap to open a report.'})[u.tab]
+  visitRows58=lists[u.tab]
+  $('rows58').innerHTML=visitRows58.map((x,j)=>{
+   const t=x.t,duplicate=x.records?.some(a=>a.date===u.date&&a.by===u.by)
+   const info=[x.centre&&x.o.ngo,x.city||x.state,x.pms.join(', ')].filter(Boolean).join(' · ')
+   const meta=t?'<small>'+esc(pretty58(t.date)+' · '+t.by+(pending56(t)?' · Report due':''))+'</small>':''
+   return `<div class="entry58"><button class="place58" aria-pressed="${u.picks.has(x.key)}" ${!report&&duplicate?'disabled':''}><b>${report?'›':duplicate||u.picks.has(x.key)?'✓':'○'}</b><span>${esc(x.centre||x.o.ngo)}<small>${esc(info)}</small>${meta}</span></button>${!report&&t?'<button class="open58">Report</button>':''}</div>`
+  }).join('')||'<p class="soft">No matching '+(u.tab==='due'?'reports due':u.tab==='left'?'places left to visit':'records')+'.</p>'
+  $('rows58').querySelectorAll('.entry58').forEach((el,j)=>{
+   const x=visitRows58[j]
+   const open=()=>visitForm(x.i,x.o.id,x.t.id)
+   if(report)el.firstElementChild.onclick=open
+   else {
+    if(x.t)el.lastElementChild.onclick=open
+    el.firstElementChild.onclick=e=>{
+     if(!iso58(u.date)){day.reportValidity();return}
+     if(u.picks.has(x.key))u.picks.delete(x.key);else u.picks.add(x.key)
+     e.currentTarget.setAttribute('aria-pressed',String(u.picks.has(x.key)))
+     e.currentTarget.firstElementChild.textContent=u.picks.has(x.key)?'✓':'○'
+     footer()
     }
-    host.append(map)
-   })
-  }
-  show()
+   }
+  })
+  footer()
  }
- q.oninput=show
+ day.oninput=()=>{u.date=day.value;draw()}
+ if(admin)$('by58').onchange=e=>{u.by=e.target.value;draw()}
+ $('find58').oninput=e=>{u.q=e.target.value;draw()}
+ $('clear58').onclick=()=>{u.picks.clear();draw()}
+ $('commit58').onclick=()=>{
+  const batch=places.filter(x=>u.picks.has(x.key))
+  if(!iso58(day.value)||day.value!==u.date||!batch.length||failure)return day.reportValidity()
+  if(batch.length!==u.picks.size||batch.some(x=>x.records.some(t=>t.date===u.date&&t.by===u.by)))return alert('A selected visit is already recorded or the directory changed. Clear and reselect the places.')
+  const d=u.date,by=u.by
+  pop('Confirm visits','<h3>'+esc(pretty58(d)+' · '+by)+'</h3><div class="review58">'+batch.map(x=>'<p>'+esc(x.centre||x.o.ngo)+'<small>'+esc([x.centre&&x.o.ngo,x.city||x.state].filter(Boolean).join(' · '))+'</small></p>').join('')+'</div><button id="confirm58" class="rose">Save '+batch.length+(batch.length===1?' visit':' visits')+'</button>')
+  $('confirm58').onclick=()=>{
+   if(failure)return alert(failure)
+   for(const x of batch)(x.o.visits??=[]).unshift({id:uid(),centre:x.centre,centreId:x.c?.id||'',date:d,state:x.state,by,note:'',status:'None',acted:'',closedBy:'',outcome:''})
+   u.picks.clear();u.tab='visited';u.q=''
+   modal.close();render()
+   feedback58(batch.length+(batch.length===1?' visit':' visits')+' saved · '+pretty58(d))
+  }
+ }
  draw()
- if(!refresh55)refresh55=fetch('/api/locations').then(r=>r.ok?r.json():{}).then(index=>{for(const [key,value] of Object.entries(index))if(/^[\da-f]{1,8}$/.test(key)&&typeof value==='string')cityIndex55[key]=value}).catch(()=>{})
- refresh55.then(()=>{if(q.isConnected&&!places.hidden&&!q.value&&document.activeElement?.tagName!=='SELECT')draw()})
+ if(!refresh55)refresh55=fetch('/api/locations').then(r=>r.ok?r.json():{}).then(index=>{Object.assign(cityIndex55,index);if(v===12&&!modal.open&&!$('find58')?.matches(':focus')&&!u.picks.size)visits58()}).catch(()=>{})
+}
+function exportVisits58(){
+ const rows=export58.map(x=>[regions[x.i],x.pms.join(', '),x.state,x.city,x.o.ngo,x.centre,x.t?'Visited':'To visit',x.t?.date,x.t?.by,x.t?(pending56(x.t)?'Due':x.t.by==='Imported'?'Imported':'Complete'):'',x.t?.note,x.t?.status,x.t?.outcome,x.t?.acted,x.t?.id])
+ pop('Export visits', '<form id="visPass"><p>All visits and unvisited places for the current filters. Photos are in the full backup.</p>'+field('pass','Combined password','','password')+'<button class="rose">Download CSV</button></form>')
+ $('visPass').onsubmit=async e=>{
+  e.preventDefault()
+  try{
+   await pending;if(failure)throw Error(failure)
+   await api('checkExport',{pass:e.target.elements.pass.value})
+   if(!e.target.isConnected)return
+   const data=[['Region','PM','State','City','NGO','Centre','Coverage','Visit date','Visitor','Report','Notes','Follow-up','Outcome','Action date','Visit ID'],...rows].map(row=>row.map(v=>'"'+String(v??'').replace(/^(\s*[=+@-])/,"'$1").replaceAll('"','""')+'"').join(',')).join('\r\n')
+   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF'+data],{type:'text/csv'}));a.download='DFP-visits-'+istToday()+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);modal.close()
+  }catch(e){alert(e.message)}
+ }
+}
+function feedback58(msg){
+ const el=$('sync58')
+ if(!el)return
+ el.textContent='Saving…'
+ pending.then(()=>{if(el.isConnected&&!failure)el.textContent=msg})
 }
 function visitForm(i, id, vid, selected) {
   remember52(i, id);
@@ -4583,7 +4651,7 @@ function visitForm(i, id, vid, selected) {
       if (!t) queueMicrotask(() => visitFlash52(visitState(i, o, next)));
       requestAnimationFrame(() => reveal(document.querySelector(".passport")));
       const stats = fieldStats();
-      if (first || (status === "Acted" && current !== 2)) {
+      if (v!==12 && (first || (status === "Acted" && current !== 2))) {
         const title = first
           ? "Together · " +
             stats.count +
@@ -4596,7 +4664,8 @@ function visitForm(i, id, vid, selected) {
         void $("toast").offsetWidth;
         $("toast").classList.add("inked");
         setTimeout(() => $("toast").classList.remove("inked"), 3100);
-      } else notify("Visit saved");
+      } else if(v!==12)notify("Visit recorded locally · check save status");
+      if(v===12)queueMicrotask(()=>feedback58("Saved · "+pretty58(z.date)))
     },
     t
       ? () => {
@@ -5018,7 +5087,7 @@ function sheet() {
       }
   }
   $("page").innerHTML =
-    passportBar() +
+    "" +
     strip52(orgs) +
     '<div class="toolbar"><div class="directoryFilters">' +
     (matchMedia("(max-width:760px)").matches
@@ -6511,9 +6580,9 @@ function drawDock() {
   d.innerHTML = [
     ["Today", "go(r,0)", "M3 10l9-7 9 7v11H3zM9 21v-8h6v8", 0],
     [
-      "Visit",
+      "Visit log",
       "chooseVisit()",
-      "M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0M15 10a3 3 0 1 0-6 0 3 3 0 0 0 6 0",
+      "M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0M15 10a3 3 0 1 0-6 0 3 3 0 0 0 6 0",12,
     ],
     ["Notes", "quickLog()", "M4 20l1-5L17 3l4 4L9 19zM14 6l4 4"],
     [
@@ -7605,7 +7674,7 @@ function tick52() {
     [...document.querySelectorAll("[data-org52],[data-pid],.entry")].find((n) =>
       [n.dataset.org52, n.dataset.pid, n.id].includes(anchor52),
     );
-  const rect = node?.getBoundingClientRect() || origin52?.rect;
+  const rect = node?.getBoundingClientRect?.() || origin52?.rect;
   if (!rect || modal.open || document.hidden) return;
   const t = document.createElement("span");
   t.className = "tick52";

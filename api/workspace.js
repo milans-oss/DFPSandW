@@ -179,6 +179,10 @@ function valid(data, priv) {
               (c) =>
                 record(c) &&
                 str(c.ngo) &&
+                (c.costs58 === undefined || (j && Array.isArray(c.costs58) &&
+                  c.costs58.every(x=>str(x.vendor)&&["Yes","No"].includes(x.raised)&&
+                    str(x.due)&&(!x.due||/^\d{4}-(0[1-9]|1[012])$/.test(x.due))&&
+                    ["Monthly","Quarterly","Other multi-month"].includes(x.cycle)&&typeof x.hidden==="boolean"))) &&
                 (c.mappings === undefined ||
                   (!j &&
                     Array.isArray(c.mappings) &&
@@ -1148,9 +1152,18 @@ function evidence(data, region, q, mode) {
       "NGOs awaiting visit follow-up",
       b.orgs.filter((o) => o.visits?.some((t) => t.status === "Open")).length,
     );
+    const costLines = b.orgs.filter(o=>!o.hideCost).flatMap(o=>{
+      const norm=x=>(x||"").trim().toLowerCase().replace(/\s+/g," ")
+      const vendors=new Set(b.centres.filter(c=>norm(c.ngo)===norm(o.ngo)).flatMap(c=>(c.mappings||[o]).map(m=>norm(m.vendor))).filter(Boolean))
+      if(!vendors.size)vendors.add(norm(o.vendor))
+      return [...vendors].map(v=>o.costs58?.find(x=>norm(x.vendor)===v)||{
+        raised:vendors.size===1&&!o.costs58?.length&&o.cost==="Raised"?"Yes":"No",
+        due:(o.prior58?.due||o.nextCost||"").slice(0,7)
+      }).filter(x=>!x.hidden)
+    })
     count(
       "Cost IDs not raised",
-      b.orgs.filter((o) => !o.hideCost && o.cost !== "Raised").length +
+      costLines.filter(x=>x.raised!=="Yes").length +
         (b.logs || []).filter((x) => x.kind === "cost" && x.raised !== "Yes")
           .length,
     );
@@ -1239,13 +1252,7 @@ function evidence(data, region, q, mode) {
     const todayISO = new Date(today * 86400000).toISOString().slice(0, 10);
     count(
       "Overdue Cost IDs",
-      b.orgs.filter(
-        (o) =>
-          !o.hideCost &&
-          o.cost !== "Raised" &&
-          o.nextCost &&
-          todayISO >= o.nextCost.slice(0, 7) + "-10",
-      ).length +
+      costLines.filter(x=>x.raised!=="Yes"&&x.due&&todayISO>=x.due+"-10").length +
         logs.filter(
           (x) =>
             x.kind === "cost" &&
