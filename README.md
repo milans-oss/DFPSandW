@@ -1,4 +1,4 @@
-# DFP South and West 6.1
+# DFP South and West 6.2
 
 ## Install without resetting data
 
@@ -16,15 +16,16 @@ Mumbai, Chennai, Bengaluru, Hyderabad and Jaipur have custom drawings. Other loc
 
 ## Visit log
  
-City has a labelled selector and a City missing option. Centre coverage counts each directory place once. Visits logged and reports due count individual records. With All cities selected, open Visits needing a centre to link a saved NGO visit to its actual centre. Choose Link centre and save the link. This keeps the visit ID, date and report. Leave the visit unlinked when the centre is unknown. No data is automatically reassigned.
+Each centre appears once. Yet to visit means no linked visit. Report pending means at least one visit lacks a note, photo or follow-up outcome, including imported dates. Tap to open the most recent unfinished report. Report completed means all linked visits have reports. Coverage adds the pending and completed centre counts. History shows all visit dates, including repeat visits.
 
- 
+A saved visit with no centre name or ID counts towards coverage if its NGO has just one compatible directory place. This is calculated for display without changing the saved visit. With All cities selected, use Link centre for ambiguous visits. Confirm the actual centre before saving. Unlinked records remain in History. Use City missing to find records without a city.
+
 Choose a city to see its stamps. Swipe across or tap Show all. A dated stamp opens all recorded visits for that centre. An empty pin opens a shortcut to mark a visit. Each stamp displays the most recent visit, even if you add an earlier date later. Only the selected PM, state, city and search matches are shown.
 
 
-The tab and phone shortcut open a dedicated page. Filter by portfolio, state or city. Search narrows the totals too. Coverage is cumulative. Visited counts distinct centre and state pairs with a team visit. To visit shows places with no recorded visit. NGOs without centres count as one place. An NGO-only visit does not mark every centre visited. History includes repeat visits. Reports due counts visits missing a note, photo or outcome and excludes imported date-only records. The PM filter uses current directory ownership. The visitor appears on each visit.
+The tab and phone shortcut open a dedicated page. Filter by portfolio, state or city. Search narrows the totals too. Coverage is cumulative. Coverage counts distinct centre and state pairs. NGOs without centres count as one place. The PM filter uses current directory ownership. The visitor appears on each visit.
 
-Choose one date for each batch, select places, then review the full date, visitor and list before saving. A second date needs a separate batch. Use Visited to mark a repeat visit. Open Reports due or History to write or correct a report. Combined can export a password-protected CSV for the active filters across all statuses. It includes visits and uncovered places. Keep the full backup for photos and other data.
+Choose one date for each batch, select places, then review the full date, visitor and list before saving. A second date needs a separate batch. Use Visit again to mark a repeat visit. Open Report pending or History to write or correct a report. Combined can export a password-protected CSV for the active filters across all statuses. It includes visits and uncovered places. Keep the full backup for photos and other data.
 
 ## Cost IDs
 
