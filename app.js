@@ -4392,7 +4392,7 @@ function city55(name,state){
  return cityIndex55[(h>>>0).toString(16)]||''
 }
 function pending56(t){return !t.note?.trim()&&!t.photo&&!t.outcome?.trim()}
-let trip58, visitRows58=[], export58=[]
+let trip58, visitRows58=[], export58=[], coverage64=[]
 function chooseVisit(){
  if(modal.open)modal.close()
  if(v!==12)go(r,12)
@@ -4471,21 +4471,20 @@ function visits58(){
  const towns=unique(eligible.filter(x=>!u.state||x.state===u.state).map(x=>x.city))
  if(!towns.includes(u.city))u.city=''
  const menu='<label>PM'+select('pm','All PMs',pms)+'</label><label>State'+select('state','All states',unique(eligible.map(x=>x.state)))+'</label><label class="city62">City'+select('city','All cities',towns).replace('</select>','<option value="__missing" '+(u.missing61?'selected':'')+'>City missing</option></select>')+'</label>'
- $('page').innerHTML=`<section class="vis58"><header><h2>Visit log</h2><div><button id="map58">Map</button>${admin?'<button id="export58">Export CSV</button>':''}</div></header>
+ $('page').innerHTML=`<section class="vis58"><header><h2>Visit log</h2><div><button id="map58">Map</button><button id="export58">Excel / CSV</button></div></header>
  <div class="filters58">${menu}</div><div id="progress58"></div><div id="stats58"></div><section id="book59" aria-label="City stamps" hidden></section>
  <div class="search58"><input type="search" id="find58" value="${esc(u.q)}" placeholder="Search NGO, centre or city" aria-label="Search NGO, centre or city"><button id="all58">All places</button></div>
  <button id="missing61" hidden></button><div id="dateBox58"><label>Visit date<input type="date" id="date58" required max="${today}" value="${esc(u.date)}"></label>
  ${admin?'<label>Visited by<select id="by58">'+options(['Combined',...journalScope().flatMap(i=>teams[i])],u.by)+'</select></label>':''}</div>
  <div class="hint58" id="hint58"></div><div id="rows58"></div><div id="save58" hidden><button id="clear58">Clear</button><button id="commit58" class="rose"></button></div></section>`
  $('map58').onclick=livingMap
- if(admin)$('export58').onclick=exportVisits58
+ $('export58').onclick=exportVisits58
  for(const f of ['pm','city','state'])$('f58'+f).onchange=e=>{
   u.missing61=u.unknown61=false;u[f]=e.target.value
   if(f==='city'&&u.city==='__missing'){u.city='';u.missing61=true}
   if(f==='pm')u.state=''
   if(f!=='city')u.city=''
   if(admin&&f==='pm')u.by=u.pm||'Combined'
-  if(u.tab==='unlinked')u.tab='history'
   u.q='';visits58()
  }
  const missing=$('missing61')
@@ -4514,9 +4513,8 @@ function visits58(){
   }
   for(const a of [lists.due,lists.complete])a.sort((x,y)=>y.t.date.localeCompare(x.t.date))
   const covered=all.length-lists.left.length
-  lists.unlinked=records.filter(x=>!x.key)
-  if(u.tab==='unlinked'&&!lists.unlinked.length)u.tab='due'
   cityBook59(u,all,draw)
+  coverage64=all
   export58=[...records,...lists.left]
   const mode=k=>{u.tab=k;draw()}
   $('stats58').innerHTML=['Yet to visit','Report pending','Report completed'].map((name,j)=>{
@@ -4525,28 +4523,26 @@ function visits58(){
   }).join('')
   const count=(n,word)=>n+' '+word+(n===1?'':'s')
   const link=(k,label,id)=>'<button id="'+id+'" data-mode="'+k+'" aria-pressed="'+(u.tab===k)+'">'+esc(label)+' ›</button>'
-  $('progress58').innerHTML='<div class="log62"><b>'+covered+' of '+all.length+' centres visited</b>'+link('history','History','history58')+'</div><progress aria-label="Centre coverage" max="'+(all.length||1)+'" value="'+covered+'"></progress>'+
-    (lists.unlinked.length?link('unlinked',count(lists.unlinked.length,'visit')+(lists.unlinked.length===1?' needs':' need')+' a centre','link62'):'')
+  $('progress58').innerHTML='<div class="log62"><b>'+covered+' of '+all.length+' centres visited</b>'+link('history','History','history58')+'</div><progress aria-label="Centre coverage" max="'+(all.length||1)+'" value="'+covered+'"></progress>'
   document.querySelectorAll('.vis58 [data-mode]').forEach(b=>b.onclick=()=>mode(b.dataset.mode))
   $('all58').onclick=()=>mode('all')
-  const report=['due','complete','history','unlinked'].includes(u.tab)
+  const report=['due','complete','history' ].includes(u.tab)
   $('dateBox58').hidden=report&&!u.picks.size
-  $('hint58').textContent=({left:'Tap centres to mark them visited.',complete:'Tap a centre to read its latest report.',all:'All places · Select centres for the same date.',unlinked:'These visits are saved. Choose the centre to count each one in coverage.',due:'Tap a visited centre to write its pending report.',history:'Visit history includes repeat visits. Tap a date for its report.'})[u.tab]
+  $('hint58').textContent=({left:'Tap centres to mark them visited.',complete:'Tap a centre to read its latest report.',all:'All places · Select centres for the same date.',due:'Tap a visited centre to write its pending report.',history:'Visit history includes repeat visits. Tap a date for its report.'})[u.tab]
   visitRows58=lists[u.tab]
   $('rows58').innerHTML=visitRows58.map((x,j)=>{
    const t=x.t,duplicate=x.records?.some(a=>a.date===u.date&&a.by===u.by)
    const info=[x.centre&&x.o.ngo,x.city||x.state,x.pms.join(', ')].filter(Boolean).join(' · ')
-   const extra=x.dueCount>1?' · '+x.dueCount+' reports pending':report&&!x.key?' · Centre unconfirmed':!report&&x.records?.length>1?' · '+count(x.records.length,'visit'):''
+   const extra=x.dueCount>1?' · '+x.dueCount+' reports pending':!report&&x.records?.length>1?' · '+count(x.records.length,'visit'):''
    const meta=t?'<small>'+esc(pretty58(t.date)+' · '+t.by+extra+(x.dueCount>1?'':pending56(t)?' · Report pending':' · Report completed'))+'</small>':''
-   return `<div class="entry58"><button class="place58" aria-pressed="${u.picks.has(x.key)}" ${!report&&duplicate?'disabled':''}><b>${report?'›':duplicate||u.picks.has(x.key)?'✓':'○'}</b><span>${esc(x.centre||x.o.ngo)}<small>${esc(info)}</small>${meta}</span></button>${!report&&t?'<button class="open58">Report</button>':report&&!x.key?'<button class="open58 attach62">Link centre</button>':report&&['due','complete'].includes(u.tab)?'<button class="open58 repeat63">Visit again</button>':''}</div>`
+   return `<div class="entry58"><button class="place58" aria-pressed="${u.picks.has(x.key)}" ${!report&&duplicate?'disabled':''}><b>${report?'›':duplicate||u.picks.has(x.key)?'✓':'○'}</b><span>${esc(x.centre||x.o.ngo)}<small>${esc(info)}</small>${meta}</span></button>${!report&&t?'<button class="open58">Report</button>':report&&['due','complete'].includes(u.tab)?'<button class="open58 repeat63">Visit again</button>':''}</div>`
   }).join('')||'<p class="soft">No matching '+(u.tab==='due'?'reports due':u.tab==='left'?'places left to visit':'records')+'.</p>'
   $('rows58').querySelectorAll('.entry58').forEach((el,j)=>{
    const x=visitRows58[j]
    const open=()=>visitForm(x.i,x.o.id,x.t.id)
    if(report){
     el.firstElementChild.onclick=open
-    if(!x.key)el.lastElementChild.onclick=()=>linkCentre62(x,places)
-    else if(el.querySelector('.repeat63'))el.lastElementChild.onclick=()=>{
+    if(el.querySelector('.repeat63'))el.lastElementChild.onclick=()=>{
      u.tab='all';u.picks.add(x.key);draw()
      day.focus({preventScroll:true});$('dateBox58').scrollIntoView({block:'center'})
     }
@@ -4597,18 +4593,62 @@ function visits58(){
  if(!refresh55)refresh55=fetch('/api/locations').then(r=>r.ok?r.json():{}).then(index=>{Object.assign(cityIndex55,index);if(v===12&&!modal.open&&!$('find58')?.matches(':focus')&&!u.picks.size)visits58()}).catch(()=>{})
 }
 function exportVisits58(){
- const rows=export58.map(x=>[regions[x.i],x.pms.join(', '),x.state,x.city,x.o.ngo,x.centre,x.t?(x.key?'Visited':'Centre unconfirmed'):'To visit',x.t?.date,x.t?.by,x.t?(pending56(x.t)?'Due':'Complete'):'',x.t?.note,x.t?.status,x.t?.outcome,x.t?.acted,x.t?.id])
- pop('Export visits', '<form id="visPass"><p>All visits and unvisited places for the current filters. Photos are in the full backup.</p>'+field('pass','Combined password','','password')+'<button class="rose">Download CSV</button></form>')
+ const base=x=>[regions[x.i],x.pms.join(', '),x.state,x.city,x.o.ngo,x.centre]
+ const keys=['Region','PM','State','City','NGO','Centre']
+ const fields=['Visit date','Visitor','Report','Notes','Follow-up','Outcome','Action date','Visit ID']
+ const details=x=>[x.t?.date,x.t?.by,x.t?(pending56(x.t)?'Pending':'Completed'):'',x.t?.note,x.t?.status,x.t?.outcome,x.t?.acted,x.t?.id]
+ const history=[keys.concat(fields),...export58.filter(x=>x.t).map(x=>base(x).concat(details(x)))]
+ const coverage=[keys.concat(['Status','Last visit','Visits','Reports pending']),...coverage64.map(x=>{
+  const n=x.records.filter(pending56).length
+  return base(x).concat([!x.t?'Yet to visit':n?'Report pending':'Report completed',x.t?.date,x.records.length,n])
+ })]
+ pop('Export visits','<form id="visPass"><p>Current filters · '+(coverage.length-1)+' places · '+(history.length-1)+' visits</p>'+pick('format','Format',['Excel (.xlsx)','CSV'],'Excel (.xlsx)')+field('pass','Combined password','','password')+'<button class="rose">Download</button></form>')
  $('visPass').onsubmit=async e=>{
   e.preventDefault()
+  const form=e.target,excel=form.elements.format.selectedIndex===0
   try{
    await pending;if(failure)throw Error(failure)
-   await api('checkExport',{pass:e.target.elements.pass.value})
-   if(!e.target.isConnected)return
-   const data=[['Region','PM','State','City','NGO','Centre','Coverage','Visit date','Visitor','Report','Notes','Follow-up','Outcome','Action date','Visit ID'],...rows].map(row=>row.map(v=>'"'+String(v??'').replace(/^(\s*[=+@-])/,"'$1").replaceAll('"','""')+'"').join(',')).join('\r\n')
-   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF'+data],{type:'text/csv'}));a.download='DFP-visits-'+istToday()+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);modal.close()
+   await api('checkExport',{pass:form.elements.pass.value})
+   if(!form.isConnected)return
+   let blob
+   if(excel)blob=workbook64([coverage,history])
+   else{
+    const rows=[keys.concat('Coverage',fields),...export58.map(x=>base(x).concat(x.t?'Visited':'To visit',details(x)))]
+    const csv=rows.map(row=>row.map(v=>'"'+String(v??'').replace(/^(\s*[=+@-])/,"'$1").replaceAll('"','""')+'"').join(',')).join('\r\n')
+    blob=new Blob(['\uFEFF'+csv],{type:'text/csv'})
+   }
+   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='DFP-visits-'+istToday()+(excel?'.xlsx':'.csv')
+   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);modal.close()
   }catch(e){alert(e.message)}
  }
+}
+// OOXML workbook, zipped locally. Never interpret user text as a formula.
+function workbook64(tables){
+ const ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main',rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+ const xml=s=>esc(String(s??'').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g,'').replace(/_x([0-9a-f]{4})_/gi,'_x005F_x$1_'))
+ const links=items=>'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+items.map(([type,path],j)=>'<Relationship Id="rId'+(j+1)+'" Type="'+rel+'/'+type+'" Target="'+path+'"/>').join('')+'</Relationships>'
+ const files={
+ '_rels/.rels':links([['officeDocument','xl/workbook.xml']]),
+ 'xl/_rels/workbook.xml.rels':links([['worksheet','worksheets/sheet1.xml'],['worksheet','worksheets/sheet2.xml'],['styles','styles.xml']]),
+ 'xl/workbook.xml':'<workbook xmlns="'+ns+'" xmlns:r="'+rel+'"><sheets><sheet name="Coverage" sheetId="1" r:id="rId1"/><sheet name="Visit history" sheetId="2" r:id="rId2"/></sheets></workbook>',
+ '[Content_Types].xml':'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'+['workbook','styles','worksheets/sheet1','worksheets/sheet2'].map((p,i)=>'<Override PartName="/xl/'+p+'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.'+(['sheet.main','styles'][i]||'worksheet')+'+xml"/>').join('')+'</Types>',
+ 'xl/styles.xml':`<styleSheet xmlns="${ns}"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd mmm yyyy"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF155C57"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf xfId="0" numFmtId="0" fontId="0" fillId="0" borderId="0" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf><xf xfId="0" numFmtId="0" fontId="1" fillId="2" borderId="0" applyFill="1" applyFont="1"/><xf xfId="0" numFmtId="164" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`
+ }
+ tables.forEach((rows,i)=>{
+  const ref=(j,r)=>String.fromCharCode(65+j)+(r+1)
+  const widths=[14,21,23,23,42,42,...(i?[19,18,18,64,20,52,19,40]:[26,19,13,23])]
+  const cols=widths.map((w,j)=>'<col min="'+(j+1)+'" max="'+(j+1)+'" width="'+w+'" customWidth="1"/>').join('')
+  const body=rows.map((row,r)=>'<row r="'+(r+1)+'" '+(r?'':'ht="24" customHeight="1"')+'>'+row.map((v,j)=>{
+   const cell='<c r="'+ref(j,r)+'"'
+   if(v==null||v==='')return ''
+   if(r&&['Visit date','Last visit','Action date'].includes(rows[0][j])&&iso58(v))return cell+' s="2"><v>'+(Date.parse(v)/86400000+25569)+'</v></c>'
+   if(typeof v==='number')return cell+'><v>'+v+'</v></c>'
+   if(String(v).length>32767)throw Error('A note exceeds the Excel cell limit. Select CSV to keep its full text.')
+   return cell+' s="'+(r?0:1)+'" t="inlineStr"><is><t xml:space="preserve">'+xml(v)+'</t></is></c>'
+  }).join('')+'</row>').join('')
+  files['xl/worksheets/sheet'+(i+1)+'.xml']=`<worksheet xmlns="${ns}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${cols}</cols><sheetData>${body}</sheetData><autoFilter ref="A1:${ref(widths.length-1,rows.length-1)}"/></worksheet>`
+ })
+ return new Blob([bundle(files)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})
 }
 function feedback58(msg){
  const el=$('sync58')
@@ -4624,7 +4664,6 @@ function visitForm(i, id, vid, selected) {
     ...db[i].centres
       .filter((c) => norm(c.ngo) === norm(o.ngo))
       .map((c) => c.name),
-    t?.centre,
   ]);
   const opts = ["No follow-up", "Follow up", "Acted on"],
     current = t?.status === "Acted" ? 2 : t?.status === "Open" ? 1 : 0;
@@ -4639,7 +4678,7 @@ function visitForm(i, id, vid, selected) {
         ? pick("by", "Visited by", unique(["Combined", ...teams[i], who]), who)
         : "") +
       (centres.length
-        ? pick("centre", "Centre (optional)", ["", ...centres], t?.centre || selected?.centre || (t&&!t.centreId&&centres.length===1?centres[0]:''))
+        ? pick("centre", "Centre", centres, t?.centre || selected?.centre || (centres.length===1?centres[0]:"")).replace('<select name="centre">','<select name="centre" required><option value="" disabled '+((centres.length>1||t?.centre||t?.centreId)&&!centres.includes(t?.centre||selected?.centre)?'selected':'')+'>Choose a centre</option>')
         : "") +
       field("state", "State", visitState(i, o, t || selected || {}), "text", false).replace(
         "<input ",
@@ -4687,6 +4726,13 @@ function visitForm(i, id, vid, selected) {
       "</div>",
     (z) => {
       if (pic.busy()) return false;
+      if(centres.length&&!centres.includes(z.centre))return false
+      if(z.centre){
+       const c=db[i].centres.find(c=>c.name===z.centre&&norm(c.ngo)===norm(o.ngo))
+       const states=unique(links54(c,o).map(m=>m.state||o.state))
+       if(states.length===1)z.state=states[0]
+       else if(states.length>1&&!states.includes(z.state)){alert('Select the centre state from '+states.join(', '));return false}
+      }
       if (z.date > istToday() || !z.date) return false;
       const first =
         !t && !lastVisit(o);
@@ -5529,7 +5575,11 @@ function contactPrompt(id) {
                 o.bidOut || "",
                 o.bidDone || "",
                 o.reviewDate || "",
-                lastVisit(o),
+                visitList(o).find(t =>
+                  (!t.state || !m.state || norm(t.state)===norm(m.state)) &&
+                  (t.centreId ? t.centreId===c?.id : t.centre ? norm(t.centre)===norm(c?.name||'') :
+                    db[r].centres.filter(k=>norm(k.ngo)===norm(o.ngo)).length<=1)
+                )?.date||"",
                 visitList(o).filter((has) => has.status === "Open").length,
                 visitList(o).map(visitText).join("\n"),
               ]),
@@ -5918,6 +5968,7 @@ function uploadCSV() {
         groups = new Map(),
         touched = new Set(),
         affected = new Set();
+      const dated64=[];
       let repeats = 0,
         total = 0,
         existing = 0;
@@ -5945,18 +5996,7 @@ function uploadCSV() {
             date > istToday()
           )
             throw Error(line + "Use YYYY-MM-DD, today or earlier.");
-          if (!o.visits?.some((t) => t.date === date))
-            (o.visits ??= []).push({
-              id: uid(),
-              date,
-              by: "Imported",
-              centre: "",
-              note: "",
-              status: "None",
-              acted: "",
-              closedBy: "",
-              outcome: "",
-            });
+          dated64.push({o,date,name,state,line})
         }
         const meal = model ? models.find((x) => norm(x) === norm(model)) : "";
         if (model && !meal)
@@ -6024,6 +6064,16 @@ function uploadCSV() {
         total += c.mappings.length;
       }
       for (const o of affected) update54(o, copy);
+      for(const {o,date,name,state,line} of dated64){
+       const kids=copy.centres.filter(c=>norm(c.ngo)===norm(o.ngo))
+       const c=name?centres.get(norm(name)):kids.length===1?kids[0]:null
+       if(!c&&kids.length)throw Error(line+'Choose a centre for this visit date.')
+       const states=c?unique(links54(c,o).map(m=>m.state||o.state)):[]
+       const location=states.length===1?states[0]:state?canonicalState(state):o.state||''
+       if(states.length>1&&!states.includes(location))throw Error(line+'Choose a state for this visit.')
+       if(o.visits?.some(t=>t.date===date&&(!t.state||!location||norm(t.state)===norm(location))&&(t.centreId?t.centreId===c?.id:norm(t.centre||'')===norm(c?.name||'')||(!t.centre&&kids.length===1))))continue
+       ;(o.visits??=[]).push({id:uid(),date,by:'Imported',centre:c?.name||'',centreId:c?.id||'',state:location,note:'',status:'None',acted:'',closedBy:'',outcome:''})
+      }
       plan = copy;
       p.innerHTML =
         "<p>" +
@@ -8236,23 +8286,4 @@ async function livingMap(){
   svg.dataset.original=svg.getAttribute('viewBox')
   host.append(document.importNode(svg,true));paint()
  }catch{host.textContent='Select a state below.'}
-}
-
-function linkCentre62(x,places){
- const choices=places.filter(y=>y.o===x.o&&y.c)
- const t=x.t
- pop('Link centre','<h3>'+esc(x.o.ngo)+'</h3><p>'+esc(pretty58(t.date)+' · '+t.by)+'</p>'+
- (choices.length?'<label>Centre<select id="choose62"><option value="">Choose a centre</option>'+choices.map((y,i)=>'<option value="'+i+'">'+esc([y.centre,y.city,y.state].filter(Boolean).join(' · '))+'</option>').join('')+'</select></label><button disabled class="rose" id="save62">Save link</button>':'<p>Add a centre in NGOs first.</p>'))
- if(!choices.length)return
- const menu=$('choose62'),save=$('save62')
- menu.onchange=()=>save.disabled=menu.value===''
- save.onclick=()=>{
-  const y=choices[menu.value]
-  if(!y||failure||saving)return alert(failure||'Wait for saving to finish.')
-  if(y.records.some(z=>z.date===t.date&&z.by===t.by))return alert('This visitor already has a visit for that date at this centre. Review History first.')
-  Object.assign(t,{centre:y.centre,centreId:y.c.id,state:y.state||t.state||''})
-  modal.close()
-  render()
-  feedback58('Centre linked · '+pretty58(t.date))
- }
 }

@@ -4806,10 +4806,8 @@ summary {
 .vis58 #progress58{display:block;margin:8px 0 10px}
 .vis58 #progress58 progress{display:block;width:100%;height:8px}
 .log62{display:flex;align-items:center;justify-content:space-between;gap:4px}
-.log62 button,#link62{font-size:14px;color:#9f2341;font-weight:600;padding:5px}
-.log62 button[aria-pressed=true],#link62[aria-pressed=true]{text-decoration:underline;text-underline-offset:4px}
-#link62{width:100%;background:#fff4df;border-radius:10px;color:#834409}
-#choose62{display:block;width:100%;margin:6px 0 16px;min-height:44px}
+.log62 button{font-size:14px;color:#9f2341;font-weight:600;padding:5px}
+.log62 button[aria-pressed=true]{text-decoration:underline;text-underline-offset:4px}
 @media(max-width:620px){.vis58 .filters58{grid-template-columns:1fr 1fr}.city62{grid-column:1/-1}.vis58 #stats58 button{padding:8px 1px}.log62 button{font-size:13px!important}}
 
 .vis58 #stats58{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:0 0 12px}
@@ -4819,7 +4817,6 @@ summary {
 .vis58 #stats58 button[aria-pressed=true]{border-color:currentColor;box-shadow:inset 0 0 0 1px currentColor}
 .vis58 #progress58{margin:0 0 12px}
 .vis58 #progress58 progress{accent-color:#17806d}
-.vis58 #link62{margin-top:9px}
 .log62 b{font-size:15px}
 @media(max-width:620px){
  .vis58 #stats58 button{font-size:13px;text-wrap:balance}
