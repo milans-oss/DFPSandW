@@ -1,5 +1,6 @@
-# DFP South and West 6.4
+# DFP South and West 6.7
 
+Visit log → Edit cities lets you select centres across cities within the current PM and state filters. Type or choose a destination city. Use Missing city to fill blanks. This updates the shared directory, including every vendor assignment for a centre. City labels do not move geographic pins.
 ## Install without resetting data
 
 1. In the existing Combined workspace, use Download all data and keep the ZIP private. Include private data if you need it. Keep any tab with an unsaved error open and copy out edits before refreshing it. The backup can only contain records already on the server.
@@ -14,6 +15,7 @@ Dates use India time. A plan never counts towards coverage. On or after the plan
 
 ## Visit reports
 
+Head & organisation is shared by every centre of an NGO. The name and password-protected contact use the directory fields. In Combined, unlock the contact with the Combined password and use Save contact separately. Keep phone numbers and emails out of free text. Drafts stay in this tab until you save the report. Google Drive links are visible to workspace users. Keep the folder restricted to authorised viewers. No database migration is needed.
 Open a completed visit to read it. Edit report changes the source notes. Polish with Claude requests a separate draft using the saved notes. This uses the existing server key and shared budget. The server masks standard email and phone patterns before sending. Avoid confidential or identifying information in notes. No photos, contact fields, or other records are sent with this request. Up to 6,000 characters of notes are supported. Review and edit the draft before choosing Use draft. Original notes stay accessible. Editing the source text clears the previous rewrite. Excel includes both in Visit history. Without Claude the reading and editing views still work.
 
 ## City passports

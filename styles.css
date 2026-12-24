@@ -4868,3 +4868,46 @@ summary {
 #modal .paper65 footer button{font-size:14px;font-weight:550}
 #plans65 .row65 .centre65 b{font-weight:600}
 #plans65 .centre65[aria-expanded=true]{color:#12635c}
+
+.editCity67{position:relative;min-width:0}
+.vis58 .editCity67 #cities67{position:absolute;right:0;top:-9px;padding:6px 2px;color:#ac2140;font-size:14px;font-weight:600;min-height:32px;background:transparent}
+#assign67{display:grid;gap:10px;min-width:0}
+#assign67 label{margin:0}
+#assign67 input:not([type=checkbox]){width:100%;font-size:16px}
+#assign67 .opts67{display:flex;align-items:center;justify-content:space-between}
+#assign67 .opts67 button:not(.rose){color:#a52a46;background:transparent;padding:8px;font-size:14px}
+#assign67 #only67[aria-pressed=true]{background:#ffedf0;border-radius:12px}
+#assign67 button:disabled{opacity:.46}
+#list67{overflow:auto;max-height:40dvh;min-height:76px;overscroll-behavior:contain}
+#list67 label{display:flex;gap:12px;align-items:center;padding:12px 8px;border-top:1px solid #eee;font-size:15px;overflow-wrap:anywhere;cursor:pointer}
+#list67 label:has(:checked){background:#effaf6}
+#list67 input{width:21px;height:21px;flex:none;accent-color:#197563;margin:0}
+#list67 small{display:block;font-weight:400;color:#71696c;margin-top:3px;font-size:13px}
+
+#modal .editor69 .visitName{margin:10px 0;font-size:22px;letter-spacing:-.6px}
+.meta69{display:flex;gap:12px}
+.meta69 label{flex:1;min-width:0}
+#modal .editor69 label{display:block;margin:16px 0 0;font-size:16px;font-weight:600;line-height:1.4}
+#modal .editor69 .meta69 label{margin:0 0 6px;font-size:13px;color:#71676d}
+#modal .editor69 :is(textarea,input,select){font-size:16px;font-weight:400;width:100%;min-width:0;box-sizing:border-box;line-height:1.45;margin-top:6px;padding:11px;border-radius:12px}
+#modal .editor69 textarea{min-height:92px;resize:vertical}
+#modal .editor69 .about69 textarea{min-height:72px}
+.about69,.date69{margin:12px 0;padding:14px;border:1px solid #e7dee1;border-radius:16px;overflow-wrap:anywhere}
+.about69{background:#fff7f7}
+.about69 summary,.where69 summary{cursor:pointer;font-weight:600;color:#a52241}
+.where69 summary{font-size:14px;color:#69616a;padding:8px 0}
+.about69 small,#draft69{display:block;font-size:13px;color:#72666b;margin-top:5px;font-weight:400;line-height:1.45}
+#secure69{margin:12px 0 0}
+#modal .editor69 #secure69 label{margin-top:0}
+#secure69 button,.date69 button,.folder69,#draft69 button{color:#ad2344;font-weight:600;font-size:14px;padding:10px;background:transparent}
+.date69>button,.folder69{display:block;padding:12px 0}
+.date69>div{display:flex;justify-content:space-between;border-top:1px solid #eee}
+#modal .delete69{color:#ae243e;background:none;font-size:14px;margin:12px 0 4px;padding:12px 0}
+#modal .paper65 .about69 p{white-space:pre-wrap}
+#modal .paper65 h3{font: bold 19px Georgia,serif;margin:18px 0 5px}
+#modal .editor69 .actions{display:flex;gap:8px;background:white;padding:10px 0;bottom:0;position:sticky}
+#modal .editor69 .actions .rose{flex:2}
+#modal .editor69 .meta69 small{display:block;margin:5px 0;color:#9d2544;font-size:13px}
+.ink69{float:right;transform:rotate(8deg);color:#197363;border:3px double #197363;border-radius:50%;width:74px;min-height:74px;padding:17px 3px;text-align:center;font-size:11px;font-weight:700;text-transform:uppercase;line-height:1.4;overflow-wrap:anywhere;margin:2px 4px 8px 10px}
+#modal .paper65 header{display:flow-root}
+#modal .paper65 h3{text-transform:none;letter-spacing:-.25px;color:#29252a}

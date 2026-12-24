@@ -230,13 +230,14 @@ function valid(data, priv) {
                 (j || str(c.name)) &&
                 (!c.founder ||
                   ["name", "text"].every((k) => str(c.founder[k]))) &&
+                (c.profile69===undefined || (c.profile69 && typeof c.profile69==="object"&&!Array.isArray(c.profile69)&&Object.entries(c.profile69).every(([k,v])=>["origin","cohort","selection","facilities","awards","alumni","practices"].includes(k)&&str(v)&&v.length<=6000))) &&
                 (c.plans65===undefined || (Array.isArray(c.plans65)&&c.plans65.length<=64&&c.plans65.every(p=>str(p.state)&&str(p.date)&&/^\d{4}-\d{2}-\d{2}$/.test(p.date)&&Number.isFinite(Date.parse(p.date))&&new Date(p.date).toISOString().slice(0,10)===p.date))) &&
                 (c.visits === undefined ||
                   (Array.isArray(c.visits) &&
                     c.visits.every(
                       (t) =>
                         record(t) &&
-                        validPhoto53(t) && (t.polished65===undefined||str(t.polished65)&&t.polished65.length<=12000) &&
+                        ["meal69","observation69","drive69"].every(k=>t[k]===undefined||str(t[k])) && validPhoto53(t) && (t.polished65===undefined||str(t.polished65)&&t.polished65.length<=12000) &&
                         (t.state === undefined || str(t.state)) &&
                         [
                           "date",

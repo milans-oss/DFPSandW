@@ -2583,9 +2583,7 @@ function schoolView() {
     .filter(
       (x) =>
         (!locationFilter || x.state === locationFilter) &&
-        norm([x.name, x.state, x.details, x.visit].join(" ")).includes(
-          norm(filter),
-        ),
+        matches68(filter,[x.name, x.state, x.details, x.visit].join(" ")),
     )
     .sort(
       (a, b) => a.state.localeCompare(b.state) || a.name.localeCompare(b.name),
@@ -2960,7 +2958,7 @@ function deleteDirectory(id) {
   };
   $("deleteSearch").oninput = (e) => {
     for (const row of $("deleteItems").children)
-      row.hidden = !row.dataset.label.includes(norm(e.target.value));
+      row.hidden = !matches68(e.target.value,row.dataset.label);
   };
   if (id) {
     const box = Array.from(f.querySelectorAll("input[type=checkbox]")).find(
@@ -3960,7 +3958,7 @@ function operations() {
         (!vendorFilter ||
           status === vendorFilter ||
           (vendorFilter === "Overdue" && lateCost(x)) || (vendorFilter==="Due soon"&&soon58(x))) &&
-        norm(
+        matches68(filter,
           [
             ...keys.map((f) => x[f]),
             pm,
@@ -3968,7 +3966,7 @@ function operations() {
             x.state,
             ...(x.reports || []).map((t) => t.text),
           ].join(" "),
-        ).includes(norm(filter))
+        )
       );
     })
     .sort((a, b) =>
@@ -4372,7 +4370,7 @@ function passportBar() {
         " NGOs visited</strong><small>" +
         esc(name) +
         " · All time" +
-        (open ? " · " + open + " awaiting follow-up" : "") +
+        "" +
         '</small><span class="stampTrack"><i style="width:' +
         (100 * count) / total +
         '%"></i></span></span>',
@@ -4391,7 +4389,7 @@ function city55(name,state){
  for(const a of (name+'|'+state).toLowerCase().replace(/[^a-z0-9|]/g,''))h=Math.imul(h^a.charCodeAt(0),16777619)
  return cityIndex55[(h>>>0).toString(16)]||''
 }
-function pending56(t){return !t.note?.trim()&&!t.photo&&!t.outcome?.trim()}
+function pending56(t){return !t.note?.trim()&&!t.photo&&!t.drive69&&!t.outcome?.trim()}
 let trip58, visitRows58=[], export58=[], coverage64=[]
 function chooseVisit(){
  if(modal.open)modal.close()
@@ -4470,13 +4468,14 @@ function visits58(){
  const eligible=places.filter(portfolio)
  const towns=unique(eligible.filter(x=>!u.state||x.state===u.state).map(x=>x.city))
  if(!towns.includes(u.city))u.city=''
- const menu='<label>PM'+select('pm','All PMs',pms)+'</label><label>State'+select('state','All states',unique(eligible.map(x=>x.state)))+'</label><label class="city62">City'+select('city','All cities',towns).replace('</select>','<option value="__missing" '+(u.missing61?'selected':'')+'>City missing</option></select>')+'</label>'
+ const menu='<label>PM'+select('pm','All PMs',pms)+'</label><label>State'+select('state','All states',unique(eligible.map(x=>x.state)))+'</label><div class="city62 editCity67"><button id="cities67">Edit cities</button><label>City'+select('city','All cities',towns).replace('</select>','<option value="__missing" '+(u.missing61?'selected':'')+'>City missing</option></select>')+'</label></div>'
  $('page').innerHTML=`<section class="vis58"><header><h2>Visit log</h2><div><button id="map58">Map</button><button id="export58">Excel / CSV</button></div></header>
  <nav class="nav65"><button id="logged65" aria-pressed="${!u.planning}">Visits</button><button id="plan65" aria-pressed="${!!u.planning}">Planner</button></nav><div class="filters58">${menu}</div><div id="progress58"></div><div id="stats58"></div><section id="book59" aria-label="City stamps" hidden></section>
  <div class="search58"><input type="search" id="find58" value="${esc(u.q)}" placeholder="Search NGO, centre or city" aria-label="Search NGO, centre or city"><button id="all58">All places</button></div>
- <button id="missing61" hidden></button><div id="dateBox58"><label>Visit date<input type="date" id="date58" required max="${today}" value="${esc(u.date)}"></label>
+ <div id="help68"></div><button id="missing61" hidden></button><div id="dateBox58"><label>Visit date<input type="date" id="date58" required max="${today}" value="${esc(u.date)}"></label>
  ${admin?'<label>Visited by<select id="by58">'+options(['Combined',...journalScope().flatMap(i=>teams[i])],u.by)+'</select></label>':''}</div>
  <section id="plans65" hidden></section><div class="hint58" id="hint58"></div><div id="rows58"></div><div id="save58" hidden><button id="clear58">Clear</button><button id="commit58" class="rose"></button></div></section>`
+ $('cities67').onclick=()=>editCities67(u,eligible.filter(x=>!u.state||x.state===u.state),unique(places.map(x=>x.city)))
  $('map58').onclick=livingMap
  $('logged65').onclick=()=>{u.planning=false;visits58()}
  $('plan65').onclick=()=>{
@@ -4504,9 +4503,20 @@ function visits58(){
   $('commit58').textContent=duplicate?'Already visited · Change date':'Mark '+u.picks.size+' visited · '+pretty58(u.date)
  }
  function draw(){
-  const normalize=s=>norm(s).replaceAll('bangalore','bengaluru').replaceAll('bombay','mumbai').replace(/[^a-z0-9\u0080-\uffff]/g,'')
-  const words=u.q.split(/\s+/).map(normalize)
-  const fits=x=>(!u.missing61||!x.city)&&(!u.unknown61||!x.state)&&portfolio(x)&&(!u.state||u.state===x.state)&&(!u.city||u.city===x.city)&&words.every(w=>normalize([x.o.ngo,x.centre,x.city,x.state].join(' ')).includes(w))
+  const fields=x=>[x.centre,x.o.ngo,x.city,x.state,...x.pms].join(' ')
+  const scoped=x=>(!u.missing61||!x.city)&&(!u.unknown61||!x.state)&&portfolio(x)&&(!u.state||u.state===x.state)&&(!u.city||u.city===x.city)
+  const fits=x=>scoped(x)&&matches68(u.q,fields(x))
+  const help=$('help68')
+  help.replaceChildren()
+  if(u.q.trim()&&!places.some(fits)){
+   offer68(help,$('find58'),places.filter(scoped).map(fields))
+   if(places.some(x=>portfolio(x)&&matches68(u.q,fields(x)))){
+    const clear=document.createElement('button')
+    clear.textContent='Show matches across cities'
+    clear.onclick=()=>{Object.assign(u,{city:'',state:'',missing61:false,unknown61:false,tab:'all',monthly:false});visits58()}
+    help.append(clear)
+   }
+  }
   const all=places.filter(fits).sort((a,b)=>a.o.ngo.localeCompare(b.o.ngo)||a.centre.localeCompare(b.centre))
   const records=history.filter(fits).sort((a,b)=>b.t.date.localeCompare(a.t.date))
   const lists={left:[],due:[],complete:[],all,history:records}
@@ -4527,7 +4537,7 @@ function visits58(){
   cityBook59(u,all,draw)
   coverage64=all
   export58=[...records,...lists.left]
-  const mode=k=>{u.tab=k;draw()}
+  const mode=k=>{u.fromLeft68=false;u.tab=k;draw()}
   $('stats58').innerHTML=['Yet to visit','Report pending','Report completed'].map((name,j)=>{
     const k=['left','due','complete'][j]
     return '<button data-mode="'+k+'" aria-pressed="'+(u.tab===k)+'"><strong>'+lists[k].length+'</strong>'+name+'</button>'
@@ -4550,7 +4560,7 @@ function visits58(){
   }).join('')||'<p class="soft">No matching '+(u.tab==='due'?'reports due':u.tab==='left'?'places left to visit':'records')+'.</p>'
   $('rows58').querySelectorAll('.entry58').forEach((el,j)=>{
    const x=visitRows58[j]
-   const open=()=>visitForm(x.i,x.o.id,x.t.id)
+   const open=()=>x.records?.length>1&&u.tab!=='history'?dates69(x.i,x.o,x.records):visitForm(x.i,x.o.id,x.t.id)
    if(report){
     el.firstElementChild.onclick=open
     if(el.querySelector('.repeat63'))el.lastElementChild.onclick=()=>{
@@ -4573,7 +4583,12 @@ function visits58(){
  }
  day.oninput=()=>{u.date=day.value;draw()}
  if(admin)$('by58').onchange=e=>{u.by=e.target.value;draw()}
- $('find58').oninput=e=>{u.q=e.target.value;draw()}
+ $('find58').oninput=e=>{
+  const next=e.target.value
+  if(!u.q.trim()&&next.trim()&&u.tab==='left'){u.fromLeft68=true;u.tab='all'}
+  if(!next.trim()&&u.fromLeft68){if(u.tab==='all')u.tab='left';u.fromLeft68=false}
+  u.q=next;draw()
+ }
  $('clear58').onclick=()=>{u.picks.clear();draw()}
  $('commit58').onclick=()=>{
   const batch=places.filter(x=>u.picks.has(x.key))
@@ -4607,8 +4622,8 @@ function visits58(){
 function exportVisits58(){
  const base=x=>[regions[x.i],x.pms.join(', '),x.state,x.city,x.o.ngo,x.centre]
  const keys=['Region','PM','State','City','NGO','Centre']
- const fields=['Visit date','Visitor','Report','Notes','Follow-up','Outcome','Action date','Visit ID','Edited report']
- const details=x=>[x.t?.date,x.t?.by,x.t?(pending56(x.t)?'Pending':'Completed'):'',x.t?.note,x.t?.status,x.t?.outcome,x.t?.acted,x.t?.id,x.t?.polished65]
+ const fields=['Visit date','Visitor','Report','Notes','Follow-up','Outcome','Action date','Visit ID','Edited report','Observations','Meal feedback','Drive folder',...questions69.map(x=>x[1])]
+ const details=x=>[x.t?.date,x.t?.by,x.t?(pending56(x.t)?'Pending':'Completed'):'',x.t?.note,x.t?.status,x.t?.outcome,x.t?.acted,x.t?.id,x.t?.polished65,x.t?.observation69??x.t?.note,x.t?.meal69,x.t?.drive69,...questions69.map(([k])=>k==='person'?x.o.founder?.name:x.o.profile69?.[k])]
  const history=[keys.concat(fields),...export58.filter(x=>x.t).map(x=>base(x).concat(details(x)))]
  const coverage=[keys.concat(['Status','Last visit','Visits','Reports pending','Planned date']),...coverage64.map(x=>{
   const n=x.records.filter(pending56).length
@@ -4648,7 +4663,7 @@ function workbook64(tables){
  }
  tables.forEach((rows,i)=>{
   const ref=(j,r)=>String.fromCharCode(65+j)+(r+1)
-  const widths=[14,21,23,23,42,42,...(i?[19,18,18,64,20,52,19,40,64]:[26,19,13,23,19])]
+  const widths=[14,21,23,23,42,42,...(i?[19,18,18,64,20,52,19,40,64,48,48,45,...questions69.map(()=>40)]:[26,19,13,23,19])]
   const cols=widths.map((w,j)=>'<col min="'+(j+1)+'" max="'+(j+1)+'" width="'+w+'" customWidth="1"/>').join('')
   const body=rows.map((row,r)=>'<row r="'+(r+1)+'" '+(r?'':'ht="24" customHeight="1"')+'>'+row.map((v,j)=>{
    const cell='<c r="'+ref(j,r)+'"'
@@ -4678,18 +4693,19 @@ function visitForm(i, id, vid, selected, edit65=false) {
       .filter((c) => norm(c.ngo) === norm(o.ngo))
       .map((c) => c.name),
   ]);
-  const opts = ["No follow-up", "Follow up", "Acted on"],
-    current = t?.status === "Acted" ? 2 : t?.status === "Open" ? 1 : 0;
+  const original=t?.observation69??t?.note??''
+  const draftKey='report69/'+[viewer,i,id,vid||'new'].join('/')
   const who = t?.by || selected?.by || viewer;
   form(
-    t ? "Edit visit" : "Field visit",
+    t ? "Visit report" : "New visit",
     '<h3 class="visitName">' +
-      esc(o.ngo) +
-      "</h3>" +
+      esc(t?.centre||o.ngo) +
+      "</h3><div class='meta69'>" +
       field("date", "Visit date", t?.date || selected?.date || istToday(), "date") +
       (admin
         ? pick("by", "Visited by", unique(["Combined", ...teams[i], who]), who)
         : "") +
+      '</div><details class="where69"><summary>'+esc([o.ngo,t?.state||selected?.state].filter(Boolean).join(' · '))+'</summary>'+
       (centres.length
         ? pick("centre", "Centre", centres, t?.centre || selected?.centre || (centres.length===1?centres[0]:"")).replace('<select name="centre">','<select name="centre" required><option value="" disabled '+((centres.length>1||t?.centre||t?.centreId)&&!centres.includes(t?.centre||selected?.centre)?'selected':'')+'>Choose a centre</option>')
         : "") +
@@ -4718,27 +4734,14 @@ function visitForm(i, id, vid, selected, edit65=false) {
         ]),
       ) +
       "</datalist>" +
-      fieldGuide() +
-      field("note", "Visit notes", t?.note || "", "area", false) +
-      '<div class="visitToggle">' +
-      opts
-        .map(
-          (label, j) =>
-            '<label><input name="status" type="radio" value="' +
-            ["None", "Open", "Acted"][j] +
-            '" ' +
-            (current === j ? "checked" : "") +
-            "><span>" +
-            label +
-            "</span></label>",
-        )
-        .join("") +
-      "</div>" +
-      '<div id="visitOutcome">' +
-      field("outcome", "What changed?", t?.outcome || "", "area", false) +
-      "</div>",
+      '</details><div id="draft69"></div>'+about69(o,true)+
+      field('note','Observations during the visit',original,'area',false)+
+      field('meal69','Nutrition & meal feedback',t?.meal69||'','area',false)+
+      field('drive69','Photographs · Google Drive folder',t?.drive69||'','url',false)+
+      (t?.photo?photo52(t):''),
     (z) => {
-      if (pic.busy()) return false;
+      if(failure){alert(failure);return false}
+      if(z.drive69&&!drive69(z.drive69)){alert('Paste a Google Drive folder link.');return false}
       if(centres.length&&!centres.includes(z.centre))return false
       if(z.centre){
        const c=db[i].centres.find(c=>c.name===z.centre&&norm(c.ngo)===norm(o.ngo))
@@ -4749,17 +4752,7 @@ function visitForm(i, id, vid, selected, edit65=false) {
       if (z.date > istToday() || !z.date) return false;
       const first =
         !t && !lastVisit(o);
-      const status = z.status,
-        acted =
-          status === "Acted"
-            ? t?.acted && t.acted >= z.date
-              ? t.acted
-              : istToday()
-            : "";
-      if (status === "Acted" && !z.outcome) {
-        $("edit").elements.outcome.focus();
-        return false;
-      }
+      const changed=original.trim()!==z.note||(t?.meal69||'')!==z.meal69
       if(o.visits?.some(a=>a!==t&&a.by===(z.by||who)&&a.date===z.date&&norm(a.centre||"")===norm(z.centre||"")&&(!a.state||!z.state||norm(a.state)===norm(z.state)))){
         alert("Already marked for this date. Open the existing visit in History.")
         return false
@@ -4770,80 +4763,74 @@ function visitForm(i, id, vid, selected, edit65=false) {
         by: z.by || who,
         centre: z.centre || "",
         state: z.state,
-        note: z.note,
-        photo: pic.get(),
+        note: t&&!changed?t.note:[z.note,z.meal69?'Nutrition & meal feedback\n'+z.meal69:''].filter(Boolean).join('\n\n'),
+        ...(changed||!t?{observation69:z.note,meal69:z.meal69}:{}),
+        drive69:z.drive69,
         skipTopics: routes.skip(),
-        status,
-        outcome: acted ? z.outcome : "",
-        acted,
-        closedBy: acted ? t?.closedBy || viewer : "",
+        status:t?.status||'None',outcome:t?.outcome||'',acted:t?.acted||'',closedBy:t?.closedBy||''
       };
+      if((o.founder?.name||'')!==z.p_person)o.founder={text:'',phone:'',...o.founder,name:z.p_person}
+      const profile=Object.fromEntries(questions69.slice(1).map(([k])=>[k,z['p_'+k]]))
+      if(questions69.slice(1).some(([k])=>(o.profile69?.[k]||'')!==profile[k]))o.profile69=profile
       if(t&&t.note!==next.note)delete t.polished65
       if (t) Object.assign(t, next);
       else (o.visits ??= []).unshift({ id: uid(), ...next });
       for(const place of geo61().places)if(place.o===o&&place.centre===next.centre&&(!next.state||place.state===next.state)&&datePlan65(place)===next.date)putPlan65(place,'')
-      routeWork(db[i], o, t || o.visits[0]);
+      if(!t||changed||t.note)routeWork(db[i], o, t || o.visits[0]);
       if(selected?.back) setTimeout(()=>{if(!modal.open)chooseVisit(selected.back)},50)
       if (!t) queueMicrotask(() => visitFlash52(visitState(i, o, next)));
       requestAnimationFrame(() => reveal(document.querySelector(".passport")));
-      const stats = fieldStats();
-      if (v!==12 && (first || (status === "Acted" && current !== 2))) {
-        const title = first
-          ? "Together · " +
-            stats.count +
-            " of " +
-            stats.total +
-            " NGOs visited"
-          : "Follow-up recorded · " + o.ngo;
-        notify(title);
-        $("toast").classList.remove("inked");
-        void $("toast").offsetWidth;
-        $("toast").classList.add("inked");
-        setTimeout(() => $("toast").classList.remove("inked"), 3100);
-      } else if(v!==12)notify("Visit recorded locally · check save status");
-      if(v===12)queueMicrotask(()=>feedback58("Saved · "+pretty58(z.date)))
-    },
-    t
-      ? () => {
-          routeWork(db[i], o, t, true);
-          o.visits = o.visits.filter((a) => a.id !== vid);
-        }
-      : null,
+      queueMicrotask(()=>{
+        pending.then(()=>{if(!failure)try{sessionStorage.removeItem(draftKey)}catch{}})
+        if(v===12)feedback58("Saved · "+pretty58(z.date))
+      })
+    }
   );
-  const f = $("edit"),
-    controls = f.elements;
-  modal.classList.add("field46");
-  f.querySelector(".actions .voiceBtn")?.remove();
-  if(selected?.back){
-    const back=document.createElement('button')
-    back.type='button'
-    back.className='back55'
-    back.textContent='‹ Visits'
-    back.onclick=()=>{if(!modal.dataset.changed||confirm("Discard this draft and change place?"))chooseVisit(selected.back)}
-    f.prepend(back)
+  const f=$('edit'), controls=f.elements
+  f.classList.add('editor69')
+  const actions=f.querySelector('.actions')
+  actions.querySelector('.voiceBtn')?.remove()
+  actions.querySelector('.rose').textContent=t?'Save report':'Save visit'
+  if(t){
+   const del=document.createElement('button')
+   del.type='button';del.className='delete69';del.textContent='Delete visit'
+   del.onclick=()=>erase69(i,o,t)
+   actions.before(del)
   }
-  controls.note.placeholder =
-    "What stood out? Write freely or insert a transcript.";
-  if (controls.centre)
-    controls.centre.onchange = () => {
-      controls.state.value = visitState(i, o, {
-        centre: controls.centre.value,
-      });
-    };
-  const pic = attach53(f, controls.note, t?.photo);
-  const routes = routePreview(controls.note, t);
-  controls.date.max = istToday();
-  f.querySelector(".actions .rose").textContent = t
-    ? "Save report"
-    : "Save visit";
-  const toggle = () => {
-    $("visitOutcome").hidden = controls.status.value !== "Acted";
-    controls.outcome.required = !$("visitOutcome").hidden;
-  };
-  f.querySelectorAll("[name=status]").forEach((x) => (x.onchange = toggle));
-  toggle();
-  document.activeElement?.blur();
-  modal.scrollTop = 0;
+  controls.date.max=istToday()
+  const readable=document.createElement('small')
+  controls.date.after(readable)
+  controls.date.oninput=()=>{readable.textContent=pretty58(controls.date.value)}
+  controls.date.oninput()
+  controls.drive69.placeholder='https://drive.google.com/drive/folders/…'
+  if(controls.centre){
+   if(!controls.centre.value)f.querySelector('.where69').open=true
+   controls.centre.onchange=()=>{controls.state.value=visitState(i,o,{centre:controls.centre.value})}
+  }
+  const routes=routePreview(controls.note,t)
+  contact69(i,o)
+  const named=()=>Object.fromEntries(new FormData(f))
+  const initial=named()
+  const saved=$('draft69')
+  try{
+   const draft=JSON.parse(sessionStorage.getItem(draftKey)||'null')
+   if(draft&&draft.base===JSON.stringify(initial)){
+    saved.innerHTML='<button type="button">Restore draft from this tab</button>'
+    saved.firstChild.onclick=()=>{
+     for(const [k,value] of Object.entries(draft.values))if(Object.hasOwn(initial,k))controls[k].value=value
+     controls.date.oninput();f.querySelector('.about69').open=true
+     f.querySelectorAll('textarea').forEach(el=>el.dispatchEvent(new Event('input')))
+     saved.textContent='Draft restored'
+    }
+   }
+  }catch{}
+  f.addEventListener('input',e=>{
+   if(!e.target.name)return
+   try{sessionStorage.setItem(draftKey,JSON.stringify({base:JSON.stringify(initial),values:named()}));saved.textContent='Draft kept in this tab'}
+   catch{saved.textContent='Save before closing'}
+  })
+  document.activeElement?.blur()
+  modal.scrollTop=0
 }
 function visitCell(o) {
   const d = lastVisit(o),
@@ -4854,7 +4841,7 @@ function visitCell(o) {
       "</b><small>" +
       esc(elapsed(d)) +
       "</small>" +
-      (open ? "<span>Follow up</span>" : "")
+      ""
     : "Log visit";
   return btn(
     text,
@@ -4879,13 +4866,6 @@ function journalRow(i, o, t) {
         "</small>" +
         (pending56(t)?'<span class="needs">Report due</span>':t.note ? '<span class="heard">' + esc(t.note) + "</span>" : "") +
         photo52(t) +
-        (t.status === "Open"
-          ? '<span class="needs">Follow up →</span>'
-          : t.status === "Acted"
-            ? '<span class="acted">✓ ' +
-              esc(t.outcome || "Acted on") +
-              "</span>"
-            : "") +
         "</span>",
       "visitForm(" + i + ",'" + o.id + "','" + t.id + "')",
       "journalEdit",
@@ -4929,9 +4909,7 @@ function journal() {
       count +
       " of " +
       total +
-      " NGOs visited</h2><p>" +
-      closed +
-      ' follow-ups completed</p><div class="stampBook">' +
+      ' NGOs visited</h2><div class="stampBook">' +
       visited
         .map(({ o, i }, j) =>
           btn(
@@ -4959,14 +4937,14 @@ function journal() {
           ),
         )
         .join("") +
-      '</div></div><div class="journalControls"><select id="visitView" aria-label="Filter visits"><option>All visits</option><option>Follow up</option><option>Acted on</option><option>No visit recorded</option></select>' +
+      '</div></div><div class="journalControls"><select id="visitView" aria-label="Filter visits"><option>All visits</option><option>No visit recorded</option></select>' +
       btn("Log visit", "chooseVisit()", "rose") +
       '</div><div id="journalRows"></div>',
   );
   const draw = () => {
     const idx = $("visitView").selectedIndex;
     $("journalRows").innerHTML =
-      (idx === 3
+      (idx === 1
         ? all
             .filter(({ o }) => !lastVisit(o))
             .sort((a, b) => lastVisit(a.o).localeCompare(lastVisit(b.o)))
@@ -5044,9 +5022,11 @@ function sheet() {
             : condition === "Is filled"
               ? !!val
               : norm(val).includes(norm(phrase)))) &&
-        norm(
+        matches68(filter,
           [
             ...Object.values(vals),
+            ...Object.values(o.profile69||{}),
+            ...(kids.length?kids:[null]).map(c=>city68(c,o)),
             recordText(o),
             o.bidNote,
             o.compliance,
@@ -5057,7 +5037,7 @@ function sheet() {
               .filter((e) => e.org === o.id)
               .map((e) => Object.values(e).join(" ")),
           ].join(" "),
-        ).includes(norm(filter))
+        )
       );
     })
     .filter((o) =>
@@ -5110,7 +5090,6 @@ function sheet() {
     choice(
       "All visits",
       [
-        "Follow up",
         "No visit recorded",
         "This quarter",
         "Not this quarter",
@@ -6143,7 +6122,7 @@ function searchAll(scope = false) {
         n.title + " " + n.text,
       ]);
   else
-    all = db.flatMap((b, i) => [
+    all = db.flatMap((b, i) => i===2?[]:[
       ...(b.priorities || []).map((x) => [
         i,
         x.id,
@@ -6169,8 +6148,9 @@ function searchAll(scope = false) {
             .map((c) => [
               i,
               c.id,
-              c.ngo + " " + (c.name || ""),
+              [c.ngo,c.name,city68(c,b.orgs.find(o=>o.ngo===c.ngo))].filter(Boolean).join(" · "),
               [
+                ...Object.values(c.profile69||{}),
                 c.founder?.name,
                 c.founder?.text,
                 ...(c.mappings || []).map(desc54),
@@ -6195,7 +6175,7 @@ function searchAll(scope = false) {
       $("results").innerHTML =
         all
           .filter(([i, id, s, t]) =>
-            norm(regions[i] + s + t).includes(norm($("term").value)),
+            matches68($("term").value,[regions[i],s,t].join(" ")),
           )
           .map(([i, id, s, t]) =>
             btn(
@@ -8093,7 +8073,7 @@ function geo61(){
    const links=links54(c,o),states=unique(links.map(a=>a.state||o.state))
    for(const state of states.length?states:['']){
     const centre=c?.name||'',pms=unique(links.filter(a=>(a.state||o.state||'')===state).map(a=>a.pm))
-    const x={i,o,c,centre,state,pms,city:c?.city||city55(centre,state),key:JSON.stringify([i,o.id,c?.id,state]),records:[]}
+    const x={i,o,c,centre,state,pms,city:(c||o).city||city55(centre,state),key:JSON.stringify([i,o.id,c?.id,state]),records:[]}
     places.push(x);group.push(x)
    }
   }
@@ -8421,15 +8401,20 @@ function planner65(u,all,draw){
 function prettyPlan65(d){return label65(d)+' '+d.slice(0,4)}
 function read65(i,o,t){
  const note=t.note||''
+ const city=geo61().history.find(x=>x.t===t)?.city
  const text=s=>esc(s||'').split(/\n+/).filter(Boolean).map(v=>'<p>'+v+'</p>').join('')
- pop('Visit report',`<article class="paper65"><header><small>${esc(pretty58(t.date))} · ${esc(t.by)}</small><h2>${esc(t.centre||o.ngo)}</h2><div>${esc([t.centre&&o.ngo,t.state].filter(Boolean).join(' · '))}</div></header>
- ${t.photo?'<img alt="Field visit" src="'+esc(t.photo)+'">':''}
- ${note?'<h3>Field notes</h3><div id="story65">'+text(t.polished65||note)+'</div>':''}
+ pop('Visit report',`<article class="paper65"><header>${city?'<span class="ink69">'+esc(city)+'<br>'+esc(pretty58(t.date).slice(0,-5))+'</span>':''}<small>${esc(pretty58(t.date))} · ${esc(t.by)}</small><h2>${esc(t.centre||o.ngo)}</h2><div>${esc([t.centre&&o.ngo,t.state].filter(Boolean).join(' · '))}</div></header>
+ ${about69(o,false)}
+ ${photo52(t)}
+ <div id="story65">${t.polished65?text(t.polished65):((t.observation69??note)?'<h3>Observations during the visit</h3>'+text(t.observation69??note):'')+(t.meal69?'<h3>Nutrition &amp; meal feedback</h3>'+text(t.meal69):'')}</div>
+ ${drive69(t.drive69)?'<a class="folder69" target="_blank" rel="noopener noreferrer" href="'+esc(drive69(t.drive69))+'">Open visit photographs ↗</a>':''}
  ${t.polished65?'<details><summary>Original notes</summary>'+text(note)+'</details>':''}
  ${t.status==='Open'||t.outcome?'<aside><b>'+(t.status==='Open'?'Follow-up needed':'What changed')+'</b>'+text(t.outcome)+'</aside>':''}
  <section id="draft65" role="status"></section>
- <footer><button id="edit65">Edit report</button>${note.trim()?'<button id="polish65">✦ Polish with Claude</button>':''}</footer></article>`)
+ <footer><button id="edit65">Edit report & date</button>${note.trim()?'<button id="polish65">✦ Polish with Claude</button>':''}</footer></article>`)
  $('edit65').onclick=()=>visitForm(i,o.id,t.id,undefined,true)
+ $('edit65').closest('article').insertAdjacentHTML('beforeend','<button id="del69" class="delete69">Delete visit</button>')
+ $('del69').onclick=()=>erase69(i,o,t)
  const ai=$('polish65'),draft=$('draft65')
  if(!ai)return
  ai.onclick=async()=>{
@@ -8453,4 +8438,202 @@ function read65(i,o,t){
    draft.scrollIntoView({block:'nearest'})
   }catch(e){draft.textContent=e.message;ai.disabled=false}
  }
+}
+
+// City is shared by the centre's vendor assignments. Never change its identity.
+function editCities67(u, places, cities) {
+ const items=[...new Map(places.map(x=>[x.c||x.o,x])).values()]
+ const title=x=>x.centre||x.o.ngo
+ const rank=x=>u.city&&x.city===u.city?0:!x.city?1:2
+ items.sort((a,b)=>rank(a)-rank(b)||title(a).localeCompare(title(b)))
+ const selected=new Set()
+ pop('Edit cities',`<section id="assign67">
+ <label>Assign to city<input id="target67" list="names67" maxlength="80" autocomplete="off" placeholder="Choose or type a new city" value="${esc(u.city)}"></label>
+ <datalist id="names67">${options(cities)}</datalist>
+ <input type="search" id="query67" aria-label="Find centres" placeholder="Search centre, NGO or current city" value="${esc(u.q)}">
+ <div class="opts67"><button id="only67" aria-pressed="${!!u.missing61}">Missing city</button><button id="pick67"></button></div>
+ <div id="list67"></div>
+ <div class="opts67"><button id="reset67">Clear</button><button class="rose" id="apply67" disabled>Assign city</button></div></section>`)
+ const dest=$('target67'), query=$('query67'), only=$('only67'), apply=$('apply67'), list=$('list67'), pick=$('pick67')
+ const city=()=>cities.find(c=>norm(c)===norm(dest.value))||dest.value.trim().replace(/\s+/g,' ')
+ let shown=[]
+ function sync(){
+  const name=city(), n=selected.size
+  apply.disabled=!name||!n||[...selected].every(x=>x.city===name)||['city missing','all cities','__missing'].includes(norm(name))
+  apply.textContent=n?'Assign '+n+(n===1?' centre':' centres'):'Assign city'
+  $('reset67').disabled=!n
+  pick.disabled=!shown.length
+  pick.textContent=shown.length&&shown.every(x=>selected.has(x))?'Deselect shown':'Select all ('+shown.length+')'
+ }
+ function render(){
+  const field=x=>[x.centre,x.o.ngo,x.city,x.state,...x.pms].join(' ')
+  shown=items.filter(x=>(only.ariaPressed!=='true'||!x.city)&&matches68(query.value,field(x)))
+  list.innerHTML=shown.map((x,i)=>`<label><input type="checkbox" value="${i}" ${selected.has(x)?'checked':''}><span>${esc(title(x))}<small>${esc([x.city||'No city',x.state,x.centre&&x.o.ngo].filter(Boolean).join(' · '))}</small></span></label>`).join('')||'<p>No matching centres</p>'
+  if(!shown.length)offer68(list,query,items.filter(x=>only.ariaPressed!=='true'||!x.city).map(field))
+  sync()
+ }
+ list.onchange=e=>{const x=shown[e.target.value];if(e.target.checked)selected.add(x);else selected.delete(x);sync()}
+ dest.oninput=sync
+ query.oninput=render
+ only.onclick=()=>{only.ariaPressed=String(only.ariaPressed!=='true');render()}
+ pick.onclick=()=>{const remove=shown.every(x=>selected.has(x));for(const x of shown)remove?selected.delete(x):selected.add(x);render()}
+ $('reset67').onclick=()=>{selected.clear();render()}
+ apply.onclick=()=>{
+  const name=city()
+  if(apply.disabled)return
+  const moves=[...selected].filter(x=>x.city&&x.city!==name)
+  if(moves.length&&selected.size>1&&!confirm('Assign '+selected.size+' centres to '+name+'? This changes the existing city for '+moves.length+'.'))return
+  for(const x of selected)(x.c||x.o).city=name
+  save()
+  Object.assign(u,{city:name,missing61:false,unknown61:false,q:'',tab:'all',day65:'',open65:'',monthly:false})
+  modal.close()
+  visits58()
+ }
+ render()
+ if(u.city)query.focus()
+}
+
+// Keep search normalization separate from stored IDs, names and import matching.
+function tokens68(s){
+ return String(s??'').normalize('NFKC').toLowerCase().replace(/[’']/g,'')
+  .replace(/&/g,' and ').replace(/[^\p{L}\p{N}\p{M}]+/gu,' ').trim()
+  .replace(/\b(bangalore|bombay|madras|mysore|gurgaon|poona|center|centers)\b/g,w=>({
+   bangalore:'bengaluru',bombay:'mumbai',madras:'chennai',mysore:'mysuru',gurgaon:'gurugram',poona:'pune',center:'centre',centers:'centres'
+  })[w])
+}
+function matches68(q, text){
+ if(!q.trim())return true
+ const words=tokens68(q), data=tokens68(text)
+ if(!words)return false
+ const joined=data.replaceAll(' ','')
+ return words.split(' ').every(w=>data.includes(w)||(w.length>=4&&joined.includes(w)))
+}
+function city68(c,o){
+ return (c||o).city||unique(links54(c,o).map(m=>city55(c?.name||'',m.state||o?.state||''))).join(' ')
+}
+// Offer a spelling correction, never silently select an approximate match.
+function suggest68(q,rows){
+ const terms=tokens68(q).split(' ')
+ for(const [j,w] of terms.entries()){
+  if(!/^[a-z]{5,}$/.test(w))continue
+  const other=terms.filter((_,i)=>i!==j).join(' ')
+  for(const row of rows){
+   if(!matches68(other,row))continue
+   for(const word of tokens68(row).split(' ')){
+    if(Math.abs(w.length-word.length)>1||word===w||! /^[a-z]{4,}$/.test(word))continue
+    let i=0
+    while(w[i]===word[i])i++
+    if(w.length===word.length?(w.slice(i+1)===word.slice(i+1)||w[i]===word[i+1]&&w[i+1]===word[i]&&w.slice(i+2)===word.slice(i+2)):
+       w.length>word.length?w.slice(i+1)===word.slice(i):w.slice(i)===word.slice(i+1)){
+      terms[j]=word
+      return terms.join(' ')
+    }
+   }
+  }
+ }
+}
+function offer68(box,input,rows){
+ const q=suggest68(input.value,rows)
+ if(!q)return
+ const btn=document.createElement('button')
+ btn.className='light'
+ btn.textContent='Search for “'+q+'”'
+ btn.onclick=()=>{input.value=q;input.dispatchEvent(new Event('input'))}
+ box.prepend(btn)
+}
+
+const questions69=[
+ ['person','Head of organisation'],
+ ['origin','Origin and vision','When and why was the NGO established? What is its vision?'],
+ ['cohort','Children served','What backgrounds do the children come from? Examples include first-generation learners and children of migrant workers.'],
+ ['selection','Identification and selection','How are children identified? What are the eligibility criteria and admission process?'],
+ ['facilities','Infrastructure and facilities','What spaces and facilities are available to children?'],
+ ['awards','Awards and recognition','What achievements, awards or external recognition has the NGO received?'],
+ ['alumni','Alumni and long-term outcomes','How are alumni tracked? What are they doing now? What support continues after school?'],
+ ['practices','Practices worth replicating','If you started a school, what would you adopt? Consider teaching methods, mentorship or how the school runs.']
+]
+function drive69(value){
+ try{
+  const u=new URL(value)
+  return u.origin==='https://drive.google.com'&&!u.username&&!u.password&&(/^\/drive\/(?:u\/\d+\/)?folders\/[\w-]+\/?$/.test(u.pathname)||u.pathname==='/open'&&!!u.searchParams.get('id'))?u.href:''
+ }catch{return ''}
+}
+function about69(o,write){
+ const fields=questions69.map(([k,label,hint])=>{
+  const val=(k==='person'?o.founder?.name:o.profile69?.[k])||''
+  if(!write)return val?'<h3>'+label+'</h3><p>'+esc(val)+'</p>':''
+  const contact=k!=='person'?'':'<div id="secure69"><b>Head’s contact</b>'+(admin?'<button type="button" id="unlock69">Unlock to edit</button>':'<small>Private · Combined only</small>')+'</div>'
+  return '<label>'+label+(hint?'<small>'+hint+'</small><textarea rows="2" maxlength="6000" name="p_'+k+'">'+esc(val)+'</textarea>':'<input maxlength="180" name="p_person" value="'+esc(val)+'">')+'</label>'+contact
+ }).join('')
+ return !fields?'':'<details class="about69"><summary>Head &amp; organisation</summary>'+(write?'<small>Use the NGO head or administrator, not the centre contact. Shared across all centres of '+esc(o.ngo)+'</small>':'')+fields+'</details>'
+}
+function contact69(i,o){
+ const box=$('secure69')
+ if(!admin||!box)return
+ let timer
+ function lock(){
+  clearTimeout(timer)
+  box.innerHTML='<b>Head’s contact</b><button type="button" id="unlock69">Unlock to edit</button>'
+  $('unlock69').onclick=()=>{
+   box.innerHTML='<label>Combined password<input type="password" autocomplete="off"></label><button type="button">Unlock contact</button><small role="alert"></small>'
+   const button=box.querySelector('button'),pass=box.querySelector('input')
+   pass.focus()
+   timer=setTimeout(lock,120000)
+   pass.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();button.click()}}
+   button.onclick=async()=>{
+    const args={region:i,id:o.id,scope:'shared',pass:pass.value}
+    pass.value='';button.disabled=true
+    try{
+     await pending
+     const response=await api('contact',args)
+     if(!button.isConnected)return
+     box.innerHTML='<label>Head’s phone or email<input autocomplete="off" maxlength="250"></label><button type="button">Save contact</button><button type="button">Lock</button><small role="alert"></small>'
+     const input=box.querySelector('input'),commit=box.querySelector('button')
+     input.value=response.value
+     box.querySelectorAll('button')[1].onclick=lock
+     input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();commit.click()}}
+     commit.onclick=async()=>{
+      if(response.version!==state.shared.version||saving||failure)return box.querySelector('small').textContent='Lock and unlock again to refresh.'
+      commit.disabled=true
+      const submit=$('edit').querySelector('.rose')
+      submit.disabled=true
+      const base=state.shared
+      try{
+       const out=await api('updateContact',{...args,value:input.value.trim(),version:response.version})
+       if(state.shared===base&&base.version===response.version){
+        const snapshot=JSON.parse(base.base)
+        const row=snapshot[i].orgs.find(a=>a.id===o.id)
+        if(row)row.hasContact=o.hasContact=!!input.value.trim()
+        base.base=JSON.stringify(snapshot)
+        base.queued=JSON.stringify(db)
+        base.version=out.version
+       }
+       if(commit.isConnected){lock();box.insertAdjacentHTML('beforeend','<small>Contact saved</small>')}
+      }catch(e){if(commit.isConnected)box.querySelector('small').textContent=e.message}
+      finally{submit.disabled=false;commit.disabled=false}
+     }
+    }catch(e){if(button.isConnected)box.querySelector('small').textContent=e.message}
+    finally{button.disabled=false}
+   }
+  }
+ }
+ lock()
+ const hide=()=>{if(!box.isConnected)document.removeEventListener('visibilitychange',hide);else if(document.hidden)lock()}
+ document.addEventListener('visibilitychange',hide)
+ modal.addEventListener('close',()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',hide)},{once:true})
+}
+function erase69(i,o,t){
+ if(!confirm('Delete the visit on '+pretty58(t.date)+' at '+(t.centre||o.ngo)+' and its report?'))return
+ routeWork(db[i],o,t,true)
+ o.visits=o.visits.filter(a=>a.id!==t.id)
+ modal.close();render()
+}
+function dates69(i,o,records){
+ pop('Visit history','<h3>'+esc(records[0].centre||o.ngo)+'</h3>'+records.map(t=>'<section class="date69"><b>'+esc(pretty58(t.date))+'</b> · '+esc(t.by)+'<button>'+(pending56(t)?'Write report':'Read report')+' ›</button><div><button>Edit date</button><button>Delete visit</button></div></section>').join(''))
+ modal.querySelectorAll('.date69').forEach((row,j)=>{
+  const t=records[j],[read,date,del]=row.querySelectorAll('button')
+  read.onclick=()=>visitForm(i,o.id,t.id)
+  date.onclick=()=>{visitForm(i,o.id,t.id,null,true);$('edit').elements.date.focus()}
+  del.onclick=()=>erase69(i,o,t)
+ })
 }
